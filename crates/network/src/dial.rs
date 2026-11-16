@@ -1,0 +1,355 @@
+//! Address candidates never bypass TLS, explicit Direct mode or A/B/C framing.
+use crate::{Error, Result};
+use std::net::SocketAddr;
+use tripath_discovery::DialPlan;
+use tripath_transport::{unix_now, Credentials, DirectEndpoint, PeerConnection, RoutingMode};
+
+struct EndpointGuard(Option<DirectEndpoint>);
+impl Drop for EndpointGuard {
+    fn drop(&mut self) {
+        if let Some(endpoint) = &self.0 {
+            endpoint.close();
+        }
+    }
+}
+
+pub struct DialedPeer {
+    endpoint: DirectEndpoint,
+    connection: PeerConnection,
+    address: SocketAddr,
+    sequence: u64,
+    attempts: usize,
+}
+impl DialedPeer {
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn attempts(&self) -> usize {
+        self.attempts
+    }
+    /// Keep the endpoint alive while using its connection. Pass the connection
+    /// to the shared coordinator; it has no alternative application transport.
+    pub fn into_parts(self) -> (DirectEndpoint, PeerConnection) {
+        (self.endpoint, self.connection)
+    }
+}
+
+/// Dial only the approved intersection of a locally verified location record.
+/// This does not perform peer discovery broadcasts, DNS, or automatic consent.
+pub async fn connect_plan(
+    plan: DialPlan,
+    local_address: SocketAddr,
+    mode: RoutingMode,
+    credentials: &Credentials,
+) -> Result<DialedPeer> {
+    if !plan.valid_at(unix_now()?) {
+        return Err(tripath_discovery::Error::Expired.into());
+    }
+    // DirectEndpoint refuses Privacy mode before any socket is created.
+    let mut guard = EndpointGuard(Some(DirectEndpoint::bind(
+        local_address,
+        mode,
+        credentials,
+        plan.peer().clone(),
+    )?));
+    for (index, address) in plan.addresses().iter().enumerate() {
+        if !plan.valid_at(unix_now()?) {
+            return Err(tripath_discovery::Error::Expired.into());
+        }
+        let endpoint = guard.0.as_ref().ok_or(Error::Disconnected)?;
+        if let Ok(connection) = endpoint.connect(*address).await {
+            if !plan.valid_at(unix_now()?) {
+                connection.close();
+                return Err(tripath_discovery::Error::Expired.into());
+            }
+            return Ok(DialedPeer {
+                endpoint: guard.0.take().ok_or(Error::Disconnected)?,
+                connection,
+                address: *address,
+                sequence: plan.sequence(),
+                attempts: index + 1,
+            });
+        }
+    }
+    if !plan.valid_at(unix_now()?) {
+        return Err(tripath_discovery::Error::Expired.into());
+    }
+    Err(Error::Unreachable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ConnectedConversation;
+    use std::{
+        future::Future,
+        net::UdpSocket,
+        task::{Context, Poll, Waker},
+        time::Duration,
+    };
+    use tripath_discovery::{DialApproval, PeerDirectory};
+    use tripath_identity::{LocalIdentity, PeerAdvertisement, LOCATION_TTL};
+    use tripath_messaging::{durable::ReceiveEvent, PendingConversation};
+    use tripath_transport::DirectConsent;
+
+    fn mode() -> RoutingMode {
+        RoutingMode::Direct(DirectConsent::acknowledge_peer_ip_exposure())
+    }
+    fn directory(
+        id: &LocalIdentity,
+        ad: &PeerAdvertisement,
+        addresses: &[SocketAddr],
+        now: u64,
+    ) -> PeerDirectory {
+        let mut directory = PeerDirectory::new(4).unwrap();
+        directory
+            .import(
+                &id.locate(ad, addresses, 1, now).unwrap().to_json().unwrap(),
+                &id.id(),
+                now,
+            )
+            .unwrap();
+        directory
+    }
+    fn plan(
+        directory: &mut PeerDirectory,
+        identity: &LocalIdentity,
+        addresses: &[SocketAddr],
+        now: u64,
+    ) -> DialPlan {
+        directory
+            .plan(
+                DialApproval::approve_exact(&identity.id(), addresses).unwrap(),
+                now,
+            )
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn discovered_fallback_rejects_wrong_tls_and_delivers_through_existing_coordinator() {
+        let _serial = crate::tests::SERIAL.lock().await;
+        let a = LocalIdentity::generate();
+        let b = LocalIdentity::generate();
+        let ap = PendingConversation::new(&a).unwrap();
+        let bp = PendingConversation::new(&b).unwrap();
+        let ac = Credentials::generate().unwrap();
+        let bc = Credentials::generate().unwrap();
+        let impostor = Credentials::generate().unwrap();
+        let now = unix_now().unwrap();
+        let av = a
+            .advertise(ac.certificate(), ap.key_package(), now)
+            .unwrap()
+            .verify(&a.id(), now)
+            .unwrap();
+        let bad = DirectEndpoint::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &impostor,
+            av.clone(),
+        )
+        .unwrap();
+        let good = DirectEndpoint::bind("127.0.0.1:0".parse().unwrap(), mode(), &bc, av).unwrap();
+        let ad = b
+            .advertise(bc.certificate(), bp.key_package(), now)
+            .unwrap();
+        let addresses = [bad.local_addr().unwrap(), good.local_addr().unwrap()];
+        let mut directory = directory(&b, &ad, &addresses, now);
+        let (dialed, rejected, accepted) = tokio::join!(
+            connect_plan(
+                plan(&mut directory, &b, &addresses, now),
+                "127.0.0.1:0".parse().unwrap(),
+                mode(),
+                &ac
+            ),
+            bad.accept(),
+            good.accept(),
+        );
+        assert!(rejected.is_err());
+        let dialed = dialed.unwrap();
+        assert_eq!(dialed.attempts(), 2);
+        assert_eq!(dialed.address(), addresses[1]);
+        directory
+            .record_authenticated_success(
+                &b.id(),
+                dialed.sequence(),
+                dialed.address(),
+                unix_now().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            plan(&mut directory, &b, &addresses, now).addresses()[0],
+            addresses[1]
+        );
+        let (_endpoint, connection) = dialed.into_parts();
+        let dir = tempfile::tempdir().unwrap();
+        let a_path = dir.path().join("a.db");
+        let b_path = dir.path().join("b.db");
+        let (a, b) = tokio::join!(
+            ConnectedConversation::create(
+                connection,
+                ap,
+                &a_path,
+                "synthetic discovery test only",
+                3600
+            ),
+            ConnectedConversation::create(
+                accepted.unwrap(),
+                bp,
+                &b_path,
+                "synthetic discovery test only",
+                3600
+            ),
+        );
+        let (mut a, mut b) = (a.unwrap(), b.unwrap());
+        let id = a
+            .queue_text("discovered, pinned and encrypted")
+            .await
+            .unwrap();
+        a.send_pending().await.unwrap();
+        assert_eq!(b.receive().await.unwrap(), ReceiveEvent::TextStored(id));
+        assert_eq!(a.receive().await.unwrap(), ReceiveEvent::Acknowledged(id));
+        assert_eq!(
+            b.history().await.unwrap()[0].text,
+            "discovered, pinned and encrypted"
+        );
+        assert!(a.queued().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn privacy_and_expired_plans_refuse_before_needing_a_socket_runtime() {
+        let b = LocalIdentity::generate();
+        let bc = Credentials::generate().unwrap();
+        let bp = PendingConversation::new(&b).unwrap();
+        let now = unix_now().unwrap();
+        let ad = b
+            .advertise(bc.certificate(), bp.key_package(), now - LOCATION_TTL - 1)
+            .unwrap();
+        let addresses = ["127.0.0.1:4000".parse().unwrap()];
+        let mut current = directory(&b, &ad, &addresses, now);
+        let mut old = directory(&b, &ad, &addresses, now - LOCATION_TTL - 1);
+        let privacy_plan = plan(&mut current, &b, &addresses, now);
+        let expired_plan = plan(&mut old, &b, &addresses, now - LOCATION_TTL - 1);
+        // Deliberately no Tokio runtime: a socket creation would panic.
+        let mut context = Context::from_waker(Waker::noop());
+        let mut privacy = Box::pin(connect_plan(
+            privacy_plan,
+            "127.0.0.1:0".parse().unwrap(),
+            RoutingMode::default(),
+            &bc,
+        ));
+        match privacy.as_mut().poll(&mut context) {
+            Poll::Ready(Err(Error::Transport(error))) => {
+                assert!(error.to_string().contains("privacy routing unavailable"))
+            }
+            _ => panic!("privacy must refuse before networking"),
+        }
+        let mut expired = Box::pin(connect_plan(
+            expired_plan,
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &bc,
+        ));
+        assert!(matches!(
+            expired.as_mut().poll(&mut context),
+            Poll::Ready(Err(Error::Discovery(tripath_discovery::Error::Expired)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_discovered_dial_releases_socket_after_quic_drain() {
+        let _serial = crate::tests::SERIAL.lock().await;
+        let b = LocalIdentity::generate();
+        let bc = Credentials::generate().unwrap();
+        let bp = PendingConversation::new(&b).unwrap();
+        let now = unix_now().unwrap();
+        let ad = b
+            .advertise(bc.certificate(), bp.key_package(), now)
+            .unwrap();
+        // Real nonresponsive UDP peer, not a mocked transport.
+        let target = UdpSocket::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let next = UdpSocket::bind("127.0.0.1:0").unwrap();
+        next.set_nonblocking(true).unwrap();
+        let addresses = [target.local_addr().unwrap(), next.local_addr().unwrap()];
+        let mut directory = directory(&b, &ad, &addresses, now);
+        let reserved = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let local = reserved.local_addr().unwrap();
+        drop(reserved);
+        {
+            let mut future = Box::pin(connect_plan(
+                plan(&mut directory, &b, &addresses, now),
+                local,
+                mode(),
+                &bc,
+            ));
+            tokio::select! {
+                _ = &mut future => panic!("silent UDP peer unexpectedly authenticated"),
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+            }
+            assert!(target.recv_from(&mut [0u8; 2048]).is_ok());
+        }
+        // Closing terminates application use immediately, but Quinn retains
+        // the UDP socket during QUIC drain. This is an observation deadline,
+        // not a claimed two-second OS socket-release guarantee.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(socket) = UdpSocket::bind(local) {
+                    drop(socket);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            next.recv_from(&mut [0u8; 2048]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[tokio::test]
+    async fn a_signed_but_unapproved_destination_receives_no_probe() {
+        let _serial = crate::tests::SERIAL.lock().await;
+        let a = LocalIdentity::generate();
+        let b = LocalIdentity::generate();
+        let ac = Credentials::generate().unwrap();
+        let bc = Credentials::generate().unwrap();
+        let ap = PendingConversation::new(&a).unwrap();
+        let bp = PendingConversation::new(&b).unwrap();
+        let now = unix_now().unwrap();
+        let av = a
+            .advertise(ac.certificate(), ap.key_package(), now)
+            .unwrap()
+            .verify(&a.id(), now)
+            .unwrap();
+        let endpoint =
+            DirectEndpoint::bind("127.0.0.1:0".parse().unwrap(), mode(), &bc, av).unwrap();
+        let unapproved = UdpSocket::bind("127.0.0.1:0").unwrap();
+        unapproved.set_nonblocking(true).unwrap();
+        let addresses = [
+            unapproved.local_addr().unwrap(),
+            endpoint.local_addr().unwrap(),
+        ];
+        let ad = b
+            .advertise(bc.certificate(), bp.key_package(), now)
+            .unwrap();
+        let mut directory = directory(&b, &ad, &addresses, now);
+        let approved = plan(&mut directory, &b, &addresses[1..], now);
+        let (connected, accepted) = tokio::join!(
+            connect_plan(approved, "127.0.0.1:0".parse().unwrap(), mode(), &ac),
+            endpoint.accept()
+        );
+        assert!(accepted.is_ok());
+        let connected = connected.unwrap();
+        assert_eq!(connected.attempts(), 1);
+        assert_eq!(connected.address(), addresses[1]);
+        assert_eq!(
+            unapproved.recv_from(&mut [0u8; 2048]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}

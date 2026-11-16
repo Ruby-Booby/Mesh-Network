@@ -1,0 +1,64 @@
+# Unified-specification progress and release status
+
+Updated: 2026-11-16. **Development only; public release blocked.** The owner explicitly authorized a private GitHub source backup at Ruby-Booby/Tri-Path. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
+
+## Completed work in this increment
+
+1. Mandatory repository audit: implementation inventory, missing subsystems, conflicts, security gaps, third-party dependencies, infrastructure and update limitations.
+2. Actual legal operating model, jurisdiction-sensitive review checklist and all sixteen requested legal draft categories, explicitly awaiting qualified counsel. Proprietary source notice and private/non-publishable repository constraints.
+3. Initial scoped security review and fixes for S01–S03: native-core idle expiry, fail-closed persistence errors, owned-sensitive-record zeroization and renderer clearing after backend lock. Existing local workflows preserved.
+4. Two-edition and updated collection requirements persisted in architecture and repository instructions. This is architecture only; separate consumer distributions and collection do not exist yet.
+5. First experimental native network slice: root-signed peer advertisements, pinned mutual TLS over QUIC, MLS two-member encrypted text and logical A/B/C framing. Real loopback exchange and adversarial tests exist; the desktop remains local-only. See `network-slice.md` and `network-validation.md`.
+6. Encrypted persistence for established MLS sessions, a local ciphertext outbox, authenticated acknowledgments, retry deduplication and local history retention. Tested recovery over new QUIC connections after a lost ACK. See `durable-sessions.md`, `durable-validation.md` and `../protocols/durable-api.md`. This is a native library API, not desktop messaging or volunteer offline delivery.
+7. Recovery hardening replaces saved ratchets with process-local MLS sessions. Every reopen requires a fresh authenticated group; encrypted history/queues and stable IDs persist. V1 migration removes old saved ratchets. New-session retry handles lost ACKs without recreating retained/deleted text; unavailable outgoing content is explicitly reported. See `recovery-validation.md`. Backup freshness and loss of application records remain limitations.
+8. Shared network coordinator confirms purpose/conversation binding before releasing live sessions, handles encrypted queue delivery and ACKs, bounds early reordered packets, and closes cancelled/failed operations. Silence is separated from stalled-frame timeout. A runnable synthetic loopback diagnostic exists; see `../protocols/session-coordinator.md` and `coordinator-validation.md`.
+9. Missing-vault repair adds signed 24-hour proposals, explicit local approval objects, invitation-bound MLS confirmations and v3 history-gap metadata. Surviving history/queues are preserved and existing destinations cannot be overwritten. See [repair protocol](../protocols/initial-repair.md) and [validation](initial-repair-validation.md); no old messages or keys are restored. This is a Rust API, not a GUI approval flow.
+
+10. Bounded owned workers now handle explicit coordinator storage and message crypto operations. Local-record methods and unlock have async entry points; cancelled jobs cannot send results or restore live ownership, while already-running commits may finish. See [worker design](blocking-work.md) and [validation](blocking-work-validation.md). Resource configuration/benchmarks and host integration remain unfinished.
+
+11. Manual authenticated discovery adds signed expiring address records, a bounded directory with sequence/conflict checks and local blocking, exact destination approval and same-identity TLS candidate fallback. No DHT, bootstrap service, NAT traversal or privacy routing is implied. See [protocol/API](../protocols/peer-locations.md), [review](../security/discovery-review.md) and [validation](discovery-validation.md).
+
+## Tests and evidence
+
+The current discovery increment passed **86 Rust tests and five UI tests**, TypeScript/Vite build, formatting and workspace Clippy. Audits retain zero vulnerability entries and five inherited Rust warnings. Exact evidence is recorded in [discovery validation](discovery-validation.md). The previous worker checkpoint passed 75 Rust tests and the real loopback diagnostic. Internet-device delivery and separate editions remain incomplete. Historical results below do not imply current feature completion.
+
+- Baseline full Windows runner passed before hardening: 12 Rust tests, four renderer tests, actual native smoke, format/type/static checks, builds and audits. Log: `.local/unified-baseline-validation.log`; native baseline: `.local/native-test-coNGaW`.
+- After local hardening: 15 Rust tests passed, zero failed/ignored; five renderer tests passed, zero failed; Clippy with warnings denied passed; TypeScript/Vite build passed. Native post-change smoke passed all 15 checks: `.local/native-test-abUyFC/result.json`. Audit snapshots: `.local/unified-final-rustsec.json` (zero vulnerabilities, five warnings) and `.local/unified-final-npm-audit.json` (zero vulnerabilities). These predate the network increment.
+- Tests cover backend expiry without UI timer, reads not extending expiry, explicit activity renewal, stale-write lockout, zeroization operation and UI clearing after a storage-integrity error, in addition to preserved local behaviors.
+- After the network increment: 28 Rust tests, five UI tests, native smoke (15 checks), formatting, builds and Clippy passed. Final audits report zero known vulnerabilities; five inherited Rust advisory warnings remain. Exact evidence and current artifact hashes are in [network validation](network-validation.md).
+- Updated license inventory after network dependencies: 451 declared-license package records; 18 require further root/nested notice investigation. Manifest inventory and captured license texts do not equal professional licensing clearance or final binary SBOM.
+- Persistence increment: 39 Rust tests passed, zero failed/ignored; Clippy passed with warnings denied; dependency audit reports zero known vulnerabilities and the same five warnings. See [current validation](durable-validation.md) for exact coverage and regression evidence.
+- Fresh-session recovery increment: 46 Rust tests and five UI tests passed; type checking, Rust formatting and Clippy passed. Audits report zero known vulnerabilities and the same five warnings. V1 ratchet restoration is now prohibited; see [current recovery validation](recovery-validation.md) for migration, rollback, retry and remaining-limit evidence. The native UI/build results above remain historical; no desktop code changed.
+- Earlier coordinator increment: 61 Rust tests and five UI tests passed, plus type checking, Rust formatting, Clippy and the explicitly opted-in real loopback diagnostic. See [coordinator validation](coordinator-validation.md).
+- Missing-vault repair increment: 71 Rust tests, five UI tests, 15 real native checks, builds, static checks and audits passed with the same five Rust warnings. See [repair validation](initial-repair-validation.md).
+
+## Roadmap state
+
+| Unified stage                        | Status                                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Repository audit                   | Completed, scoped to this repository                                                                                                                                |
+| 2 Legal operating model              | Drafts prepared; professional review and operator details missing                                                                                                   |
+| 3 Initial security review            | Scoped review and local fixes implemented; Linux/deployment release blockers remain                                                                                 |
+| 4 Core networking                    | Partial: direct QUIC, MLS, logical tracks, confirmed lifecycle coordinator and encrypted local queues/receipts; no discovery, privacy relays or volunteer mailboxes |
+| 5 Communication                      | Not implemented                                                                                                                                                     |
+| 6 Group privacy architecture         | Requirements captured; cryptographic recipient/epoch separation not implemented                                                                                     |
+| 7 Jurisdiction/consent               | Requirements captured; no approved policy data or consent engine                                                                                                    |
+| 8 Developer Edition                  | Required split documented; build separation, enrollment and collector not implemented                                                                               |
+| 9–10 Agents/collaboration            | No daemon, external API, SDK, MCP, A2A or collaboration implementation                                                                                              |
+| 11–13 Reliability/scale/independence | Small loopback tests only; network resilience, scale and independent-operation acceptance not tested                                                                |
+| 14 Agent adoption                    | No registry submissions, listings or promotional publication                                                                                                        |
+| 15 Integration testing               | Local app plus experimental real-socket tests; full-system tests unavailable                                                                                        |
+| 16–17 Final audits                   | Not performed; must follow complete integrated implementation                                                                                                       |
+| 18 Release readiness                 | Blocked; no publication authorized                                                                                                                                  |
+
+## Material blockers and decisions
+
+Do not distribute the current debug executable as a consumer release. No signed updater, full consent flow, developer enrollment, independent audit or counsel approval exists. Linux dependencies retain a high-priority unsoundness warning and unmaintained components. The original libsignal proposal has an AGPL/proprietary licensing review conflict. The experimental adapter now uses mls-rs/AWS-LC; the decision and rejected OpenMLS dependency audit are recorded in `network-slice.md`. Group collector text keys must be separate from private/file keys and past epochs. Unknown legal policy currently has the safest behavior because no collector or collection path exists; this is not proof of a working jurisdiction engine.
+
+New networking work can be designed while professional release review is pending, but collection must remain unavailable until its prerequisites exist. Legal approval blocks activating collection/public release, not all ordinary decentralized engineering. No 10/100/1,000/10,000-participant benchmarks or real different-network device tests have been performed. No claim of network independence is made from local-only tests.
+
+## Run and reproduce
+
+Windows launch: `scripts/Start-TriPath.ps1`, or the rebuilt `target/debug/tripath-desktop.exe` after native validation. Full local check runner: `scripts/Test-TriPath.ps1`. Follow README toolchain prerequisites. API documentation currently describes local Tauri IPC only; agent/developer enrollment setup instructions cannot be supplied as working procedures because those programs do not exist.
+
+Next stage-4 work: persist sequence/cache trust state, design distributed discovery/bootstrap and private address exchange, choose a reviewed privacy-relay protocol, define reconnect/keepalive and configurable resource policies, complete key/membership lifecycle and test two devices on different Internet connections. Manual signed address exchange, repair and bounded workers are implemented library components. No discovery/reconnect service, durable asynchronous invitation/pre-key service or GUI networking exists. Do not equate local outboxes with sender-offline delivery or loopback tests with network independence. Developer collection and agent-facing expansion remain gated on their prerequisites.

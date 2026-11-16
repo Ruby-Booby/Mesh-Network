@@ -1,0 +1,9 @@
+[package]
+name = "tripath-discovery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tripath-identity = { path = "../identity" }
+thiserror.workspace = true

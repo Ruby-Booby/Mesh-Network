@@ -1,0 +1,7 @@
+# Local and experimental-network adversarial coverage
+
+Executable tests reside in their owning Rust crates: forged signatures/claim fields in identity; wrong keys, corrupted ciphertext and header binding in crypto; stale writers, ciphertext tampering and wrong passphrase in storage; invalid inputs, blocked contacts and failed-write state isolation in core. Renderer tests verify literal text rendering and no browser vault fallback. Native UI tests use real Rust IPC and SQLite.
+
+The experimental networking tests exercise signed peer bindings, wrong-peer TLS rejection, MLS tamper/replay protection, unauthorized membership rejection, bounded frames and reordered logical tracks. Recovery tests cover restored/copied vaults, migration validation, fresh-session requirements, failed commits, lost ACKs, duplicate IDs, altered content, conversation binding, retention, quotas and clock skew. The QUIC integration uses actual sockets and encrypted SQLite records. See `docs/architecture/recovery-validation.md` for evidence and limits.
+
+Pairing, privacy relays, remote wipe coercion, malicious volunteer deposits, decoy isolation, full parser fuzzing, separate-device Internet operation and 200 GB streams remain unimplemented/unverified. Fresh-session recovery prevents the API from reactivating saved ratchets, but cannot detect history/receipt rollback or restore missing records. Local loopback tests do not meet the full-network acceptance criteria.

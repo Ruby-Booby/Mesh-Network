@@ -1,0 +1,22 @@
+[package]
+name = "tripath-messaging"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tripath-identity = { path = "../identity" }
+tripath-storage = { path = "../storage" }
+tripath-crypto = { path = "../crypto" }
+mls-rs = { version = "0.57.0", default-features = false, features = ["std", "private_message", "out_of_order", "external_client"] }
+mls-rs-core = "0.27.0"
+mls-rs-crypto-awslc = "0.27.0"
+thiserror.workspace = true
+zeroize.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+rusqlite = { version = "0.42", features = ["bundled"] }

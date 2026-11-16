@@ -1,0 +1,37 @@
+{
+  "name": "tripath",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config apps/web/vite.config.ts",
+    "build": "tsc --noEmit && vite build --config apps/web/vite.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config apps/web/vite.config.ts",
+    "test:native": "node tests/integration/native-ui.mjs",
+    "format": "prettier --write apps/web apps/desktop/tauri.conf.json tests package.json tsconfig.json docs README.md",
+    "format:check": "prettier --check apps/web apps/desktop/tauri.conf.json tests package.json tsconfig.json docs README.md",
+    "desktop": "tauri dev --config apps/desktop/tauri.conf.json",
+    "desktop:build": "tauri build --config apps/desktop/tauri.conf.json --no-bundle"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@tauri-apps/cli": "^2.0.0",
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.0.0",
+    "@testing-library/user-event": "^14.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^26.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.0.0",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

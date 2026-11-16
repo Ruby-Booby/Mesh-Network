@@ -1,0 +1,9 @@
+[package]
+name = "tripath-scheduler"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rand.workspace = true
+thiserror.workspace = true

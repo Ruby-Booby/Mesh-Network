@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-11",
+  "platform": "Windows x86_64",
+  "build": "debug, custom-protocol",
+  "binary": "target/debug/tripath-desktop.exe",
+  "binary_sha256": "82C48D91057452A4560B76BF8FB4ED2303C90FE9DBE957DE4C5C088C878AF5E5",
+  "cargo_lock_sha256": "58062518BF55A7971DBB0C9E5375DFDF8D89028EBCC4E7EAF04C9397C2E8FA2F",
+  "evidence_directory": ".local/native-test-kJF543",
+  "passed": true,
+  "checks": [
+    "native account creation",
+    "signed identity card",
+    "rename keeps stable ID",
+    "delete private name history",
+    "real signed contact import",
+    "encrypted draft save",
+    "escaped text",
+    "desktop/mobile screenshots",
+    "390px no overflow",
+    "retention update",
+    "wrong passphrase rejected",
+    "lock/unlock persistence",
+    "contact blocking",
+    "plaintext absent from SQLite",
+    "no renderer errors"
+  ]
+}

@@ -1,0 +1,15 @@
+[package]
+name = "tripath-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tripath-core = { path = "../../crates/core" }
+serde.workspace = true
+zeroize.workspace = true
