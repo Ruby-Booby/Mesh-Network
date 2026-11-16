@@ -1,6 +1,6 @@
 # Unified-specification progress and release status
 
-Updated: 2026-11-16. **Development only; public release blocked.** The owner explicitly authorized a private GitHub source backup at Ruby-Booby/Tri-Path. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
+Updated: 2026-11-16. **Development only; public release blocked.** Source is uploaded to the owner-authorized private GitHub repository Ruby-Booby/Tri-Path on main. Remote privacy and commit/tree equality were verified. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
 
 ## Completed work in this increment
 
@@ -34,22 +34,22 @@ The current discovery increment passed **86 Rust tests and five UI tests**, Type
 
 ## Roadmap state
 
-| Unified stage                        | Status                                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Repository audit                   | Completed, scoped to this repository                                                                                                                                |
-| 2 Legal operating model              | Drafts prepared; professional review and operator details missing                                                                                                   |
-| 3 Initial security review            | Scoped review and local fixes implemented; Linux/deployment release blockers remain                                                                                 |
-| 4 Core networking                    | Partial: direct QUIC, MLS, logical tracks, confirmed lifecycle coordinator and encrypted local queues/receipts; no discovery, privacy relays or volunteer mailboxes |
-| 5 Communication                      | Not implemented                                                                                                                                                     |
-| 6 Group privacy architecture         | Requirements captured; cryptographic recipient/epoch separation not implemented                                                                                     |
-| 7 Jurisdiction/consent               | Requirements captured; no approved policy data or consent engine                                                                                                    |
-| 8 Developer Edition                  | Required split documented; build separation, enrollment and collector not implemented                                                                               |
-| 9–10 Agents/collaboration            | No daemon, external API, SDK, MCP, A2A or collaboration implementation                                                                                              |
-| 11–13 Reliability/scale/independence | Small loopback tests only; network resilience, scale and independent-operation acceptance not tested                                                                |
-| 14 Agent adoption                    | No registry submissions, listings or promotional publication                                                                                                        |
-| 15 Integration testing               | Local app plus experimental real-socket tests; full-system tests unavailable                                                                                        |
-| 16–17 Final audits                   | Not performed; must follow complete integrated implementation                                                                                                       |
-| 18 Release readiness                 | Blocked; no publication authorized                                                                                                                                  |
+| Unified stage                        | Status                                                                                                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Repository audit                   | Completed, scoped to this repository                                                                                                                                                            |
+| 2 Legal operating model              | Drafts prepared; professional review and operator details missing                                                                                                                               |
+| 3 Initial security review            | Scoped review and local fixes implemented; Linux/deployment release blockers remain                                                                                                             |
+| 4 Core networking                    | Partial: direct QUIC, MLS, logical tracks, local queues, signed manual address exchange and approved candidate dialing; no distributed discovery service, privacy relays or volunteer mailboxes |
+| 5 Communication                      | Not implemented                                                                                                                                                                                 |
+| 6 Group privacy architecture         | Requirements captured; cryptographic recipient/epoch separation not implemented                                                                                                                 |
+| 7 Jurisdiction/consent               | Requirements captured; no approved policy data or consent engine                                                                                                                                |
+| 8 Developer Edition                  | Required split documented; build separation, enrollment and collector not implemented                                                                                                           |
+| 9–10 Agents/collaboration            | No daemon, external API, SDK, MCP, A2A or collaboration implementation                                                                                                                          |
+| 11–13 Reliability/scale/independence | Small loopback tests only; network resilience, scale and independent-operation acceptance not tested                                                                                            |
+| 14 Agent adoption                    | No registry submissions, listings or promotional publication                                                                                                                                    |
+| 15 Integration testing               | Local app plus experimental real-socket tests; full-system tests unavailable                                                                                                                    |
+| 16–17 Final audits                   | Not performed; must follow complete integrated implementation                                                                                                                                   |
+| 18 Release readiness                 | Blocked; no publication authorized                                                                                                                                                              |
 
 ## Material blockers and decisions
 
@@ -59,6 +59,6 @@ New networking work can be designed while professional release review is pending
 
 ## Run and reproduce
 
-Windows launch: `scripts/Start-TriPath.ps1`, or the rebuilt `target/debug/tripath-desktop.exe` after native validation. Full local check runner: `scripts/Test-TriPath.ps1`. Follow README toolchain prerequisites. API documentation currently describes local Tauri IPC only; agent/developer enrollment setup instructions cannot be supplied as working procedures because those programs do not exist.
+Windows launch: `scripts/Start-TriPath.ps1`, or the rebuilt `target/debug/tripath-desktop.exe` after native validation. Full local check runner: `scripts/Test-TriPath.ps1`. Follow README toolchain prerequisites. API documentation covers local Tauri IPC and experimental native Rust libraries; no public agent API or developer enrollment program exists, so those setup procedures remain unavailable.
 
 Next stage-4 work: persist sequence/cache trust state, design distributed discovery/bootstrap and private address exchange, choose a reviewed privacy-relay protocol, define reconnect/keepalive and configurable resource policies, complete key/membership lifecycle and test two devices on different Internet connections. Manual signed address exchange, repair and bounded workers are implemented library components. No discovery/reconnect service, durable asynchronous invitation/pre-key service or GUI networking exists. Do not equate local outboxes with sender-offline delivery or loopback tests with network independence. Developer collection and agent-facing expansion remain gated on their prerequisites.
