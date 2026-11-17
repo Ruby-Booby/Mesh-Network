@@ -3,6 +3,9 @@ use std::path::Path;
 use tripath_crypto::{self as crypto, Key};
 use zeroize::Zeroizing;
 
+/// Shared plaintext limit for each authenticated local vault snapshot.
+pub const MAX_PLAINTEXT_BYTES: usize = crypto::MAX_VAULT_BYTES;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Local database operation failed")]

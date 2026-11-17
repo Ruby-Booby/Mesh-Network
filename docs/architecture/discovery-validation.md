@@ -2,6 +2,8 @@
 
 Date: 2026-11-16. Windows x86_64 MSVC. This is an incremental native-library milestone, not completed distributed discovery or a consumer release.
 
+Historical checkpoint before encrypted directory persistence. The subsequent [cache validation](discovery-cache-validation.md) supersedes memory-only restart limitations for callers using that new API; results below describe this earlier revision.
+
 ## Implemented
 
 Signed location records bind a peer's existing identity/TLS/MLS advertisement to at most eight literal socket addresses, a positive sequence and expiry within one hour. The memory-only directory enforces capacity, signature/expected-identity validation, freshness, sequence order, equal-sequence conflict detection, local blocking and exact destination approval. Authenticated-success feedback can reorder only currently eligible addresses.

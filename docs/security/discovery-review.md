@@ -2,6 +2,8 @@
 
 Date: 2026-11-16. First-party review of signed peer locations, the bounded local directory and Direct-mode candidate dialing. Not an independent review or the final full-system audit.
 
+Follow-up: [encrypted cache review](discovery-cache-review.md) addresses D01's normal-restart loss and part of D04's persistence gap for the new persistent API. The raw memory directory, complete-backup rollback and other limitations below remain as scoped. This document records the preceding implementation.
+
 ## Audit and controls
 
 The existing identity advertisement had no signed address field, so a caller had to supply an unrelated socket address. The new outer record binds the full advertisement and address order to the same expected Ed25519 identity. The underlying certificate/key-package binding and exact TLS certificate pin remain required. Network/application cryptography is unchanged. A signed address is a peer proposal, not proof of address ownership or reachability.

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::SocketAddr};
 
 pub const LOCATION_TTL: u64 = 3600;
 pub const MAX_LOCATION_ADDRESSES: usize = 8;
-const MAX_LOCATION_BYTES: usize = 40000;
+pub const MAX_LOCATION_BYTES: usize = 40000;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

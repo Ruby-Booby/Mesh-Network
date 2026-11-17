@@ -1,10 +1,12 @@
 //! Experimental shared orchestration, not an agent daemon or desktop listener.
 //! All traffic uses PeerConnection's existing authenticated A/B/C transport.
 mod dial;
+mod discovery_cache;
 #[cfg(test)]
 mod tests;
 mod worker;
 pub use dial::{connect_plan, DialedPeer};
+pub use discovery_cache::DiscoveryCache;
 use std::{collections::VecDeque, path::Path, time::Duration};
 use tripath_identity::{LocalIdentity, RepairInvitation, VerifiedRepairInvitation};
 pub use tripath_messaging::durable::EmptyHistoryApproval;
@@ -47,6 +49,8 @@ pub enum Error {
     Unreachable,
     #[error(transparent)]
     Discovery(#[from] tripath_discovery::Error),
+    #[error(transparent)]
+    DiscoveryVault(#[from] tripath_discovery::persistent::Error),
     #[error(transparent)]
     Transport(#[from] tripath_transport::Error),
     #[error(transparent)]

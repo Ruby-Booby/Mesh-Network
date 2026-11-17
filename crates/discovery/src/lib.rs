@@ -3,6 +3,8 @@
 use std::{collections::BTreeMap, net::SocketAddr};
 use tripath_identity::{PeerLocation, VerifiedLocation, VerifiedPeer, MAX_LOCATION_ADDRESSES};
 
+pub mod persistent;
+
 pub const MAX_DIRECTORY_ENTRIES: usize = 4096;
 
 #[derive(Debug, thiserror::Error)]
@@ -72,9 +74,26 @@ impl DialPlan {
     }
 }
 
+#[derive(
+    Clone,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    zeroize::Zeroize,
+    zeroize::ZeroizeOnDrop,
+)]
+#[serde(deny_unknown_fields)]
+struct CachedLocation {
+    json: String,
+    verified_at: u64,
+}
+
+#[derive(Clone)]
 struct Entry {
     highest_sequence: u64,
     current: Option<VerifiedLocation>,
+    signed: Option<CachedLocation>,
     last_good: Option<SocketAddr>,
     blocked: bool,
 }
@@ -86,6 +105,7 @@ pub enum ImportStatus {
     Unchanged,
 }
 
+#[derive(Clone)]
 pub struct PeerDirectory {
     capacity: usize,
     entries: BTreeMap<String, Entry>,
@@ -116,7 +136,12 @@ impl PeerDirectory {
         now: u64,
     ) -> Result<ImportStatus> {
         self.purge(now);
-        let location = PeerLocation::parse(json)?.verify(expected_identity, now)?;
+        let record = PeerLocation::parse(json)?;
+        let location = record.verify(expected_identity, now)?;
+        let signed = CachedLocation {
+            json: record.to_json()?,
+            verified_at: now,
+        };
         if let Some(entry) = self.entries.get_mut(expected_identity) {
             if entry.blocked {
                 return Err(Error::Blocked);
@@ -139,6 +164,7 @@ impl PeerDirectory {
             }
             entry.highest_sequence = location.sequence();
             entry.current = Some(location);
+            entry.signed = Some(signed);
             return Ok(ImportStatus::Updated);
         }
         if self.entries.len() >= self.capacity {
@@ -149,6 +175,7 @@ impl PeerDirectory {
             Entry {
                 highest_sequence: location.sequence(),
                 current: Some(location),
+                signed: Some(signed),
                 last_good: None,
                 blocked: false,
             },
@@ -156,11 +183,13 @@ impl PeerDirectory {
         Ok(ImportStatus::Inserted)
     }
     /// Clears expired address/key metadata but retains bounded sequence and
-    /// block records. No background purge or durable watermark store exists.
+    /// block records. This in-memory type has no background purge; use the
+    /// persistent module to preserve trust state across normal restarts.
     pub fn purge(&mut self, now: u64) {
         for entry in self.entries.values_mut() {
             if entry.current.as_ref().is_some_and(|r| !r.valid_at(now)) {
                 entry.current = None;
+                entry.signed = None;
                 entry.last_good = None;
             }
         }
@@ -169,6 +198,7 @@ impl PeerDirectory {
         let entry = self.entries.get_mut(identity).ok_or(Error::Unknown)?;
         entry.blocked = true;
         entry.current = None;
+        entry.signed = None;
         entry.last_good = None;
         Ok(())
     }

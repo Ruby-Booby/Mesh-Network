@@ -6,7 +6,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 mod peer;
 pub use peer::{PeerAdvertisement, VerifiedPeer, PEER_ADVERTISEMENT_TTL};
 mod location;
-pub use location::{PeerLocation, VerifiedLocation, LOCATION_TTL, MAX_LOCATION_ADDRESSES};
+pub use location::{
+    PeerLocation, VerifiedLocation, LOCATION_TTL, MAX_LOCATION_ADDRESSES, MAX_LOCATION_BYTES,
+};
 mod repair;
 pub use repair::{RepairInvitation, VerifiedRepairInvitation, REPAIR_INVITATION_TTL};
 
@@ -14,6 +16,23 @@ pub const CLAIM_TTL: u64 = 30 * 86400;
 #[derive(Debug, thiserror::Error)]
 #[error("Invalid contact card or username: {0}")]
 pub struct Error(pub &'static str);
+
+/// Validate the stable identifier's encoding and non-weak Ed25519 key only.
+/// This does not verify a claim, ownership, or a local trust decision.
+pub fn validate_identity_id(identity: &str) -> Result<(), Error> {
+    if identity.len() != 68 || !identity.starts_with("tp1:") {
+        return Err(Error("identity length or version"));
+    }
+    let bytes: [u8; 32] = hex::decode(&identity[4..])
+        .map_err(|_| Error("identity encoding"))?
+        .try_into()
+        .map_err(|_| Error("identity length"))?;
+    let key = VerifyingKey::from_bytes(&bytes).map_err(|_| Error("identity key"))?;
+    if hex::encode(bytes) != identity[4..] || key.is_weak() {
+        return Err(Error("identity canonical form or weak key"));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct LocalIdentity {

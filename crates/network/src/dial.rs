@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn discovered_fallback_rejects_wrong_tls_and_delivers_through_existing_coordinator() {
+    async fn persisted_discovery_rejects_wrong_tls_and_delivers_through_existing_coordinator() {
         let _serial = crate::tests::SERIAL.lock().await;
         let a = LocalIdentity::generate();
         let b = LocalIdentity::generate();
@@ -156,14 +156,40 @@ mod tests {
             .advertise(bc.certificate(), bp.key_package(), now)
             .unwrap();
         let addresses = [bad.local_addr().unwrap(), good.local_addr().unwrap()];
-        let mut directory = directory(&b, &ad, &addresses, now);
+        let dir = tempfile::tempdir().unwrap();
+        let cache_path = dir.path().join("discovery.db");
+        let mut cache = crate::DiscoveryCache::create(
+            &cache_path,
+            "synthetic discovery test only",
+            &a.id(),
+            tripath_discovery::persistent::CacheLimits {
+                max_entries: 4,
+                max_bytes: 65536,
+            },
+        )
+        .await
+        .unwrap();
+        cache
+            .import(
+                &b.locate(&ad, &addresses, 1, now)
+                    .unwrap()
+                    .to_json()
+                    .unwrap(),
+                &b.id(),
+            )
+            .await
+            .unwrap();
+        drop(cache);
+        let mut cache =
+            crate::DiscoveryCache::open(&cache_path, "synthetic discovery test only", &a.id())
+                .await
+                .unwrap();
+        let approved = cache
+            .plan(DialApproval::approve_exact(&b.id(), &addresses).unwrap())
+            .await
+            .unwrap();
         let (dialed, rejected, accepted) = tokio::join!(
-            connect_plan(
-                plan(&mut directory, &b, &addresses, now),
-                "127.0.0.1:0".parse().unwrap(),
-                mode(),
-                &ac
-            ),
+            connect_plan(approved, "127.0.0.1:0".parse().unwrap(), mode(), &ac),
             bad.accept(),
             good.accept(),
         );
@@ -171,20 +197,19 @@ mod tests {
         let dialed = dialed.unwrap();
         assert_eq!(dialed.attempts(), 2);
         assert_eq!(dialed.address(), addresses[1]);
-        directory
-            .record_authenticated_success(
-                &b.id(),
-                dialed.sequence(),
-                dialed.address(),
-                unix_now().unwrap(),
-            )
+        cache
+            .record_authenticated_success(&b.id(), dialed.sequence(), dialed.address())
+            .await
             .unwrap();
         assert_eq!(
-            plan(&mut directory, &b, &addresses, now).addresses()[0],
+            cache
+                .plan(DialApproval::approve_exact(&b.id(), &addresses).unwrap())
+                .await
+                .unwrap()
+                .addresses()[0],
             addresses[1]
         );
         let (_endpoint, connection) = dialed.into_parts();
-        let dir = tempfile::tempdir().unwrap();
         let a_path = dir.path().join("a.db");
         let b_path = dir.path().join("b.db");
         let (a, b) = tokio::join!(

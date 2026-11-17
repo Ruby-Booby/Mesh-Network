@@ -2,6 +2,8 @@
 
 Updated 2026-11-13. Implemented in the experimental `tripath-network` coordinator, outside the local desktop. This addresses the execution-boundary part of SC02; it does not establish GUI readiness, network scalability or a hard disk-operation deadline.
 
+November 16 extension: [DiscoveryCache](../protocols/discovery-cache.md) now uses this same admission/execution pool and owned-state boundary for its encrypted directory and publisher counter. The 16/2 limits are shared with conversation work, not added per cache. Its workers also own no network handles; cancelled operations require reopening even when a commit completes.
+
 ## Ownership and resource limits
 
 Explicit coordinator database operations, Argon2id create/unlock, durable message encryption/decryption and MLS confirmation steps execute through Tokio `spawn_blocking`. The networking task retains the connection and awaits the result. A worker never owns a transport handle and cannot send a packet, receipt or acknowledgment itself. The existing MLS, TLS, A/B/C framing, atomic storage and message protocols are unchanged.
