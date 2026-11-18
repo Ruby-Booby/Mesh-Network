@@ -2,6 +2,8 @@
 
 Date: 2026-11-17. First-party incremental review; not an independent assessment or final system audit.
 
+Follow-up: L03 is addressed for issued native plans/links in the [local revocation review](local-revocation-review.md). The original findings below remain historical; GUI integration and cross-process policy remain incomplete. The dependency findings remain unresolved.
+
 The audit inspected transport authentication/framing, endpoint ownership, approved dialing, directory/cache approval boundaries, the coordinator's fresh-key recovery and dependency behavior. Defaults previously ended idle connections after 30 seconds with no keepalive or repeated dial rounds. Adding repeated activity must preserve authorization expiry, consent, local resource bounds and the prohibition on restoring live MLS state.
 
 | ID  | Severity / scope                         | Disposition                                                                                                                                                                                                                                                                                                                                                           |

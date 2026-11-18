@@ -7,6 +7,7 @@ use quinn::{
 };
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use std::{
+    future::Future,
     net::SocketAddr,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -70,6 +71,7 @@ pub struct PeerConnection {
     scheduler: Scheduler,
     receiver: Receiver,
     expiry_guard: tokio::task::JoinHandle<()>,
+    authorization_guard: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub struct Received {
@@ -80,6 +82,9 @@ pub struct Received {
 
 impl Drop for PeerConnection {
     fn drop(&mut self) {
+        if let Some(guard) = &self.authorization_guard {
+            guard.abort();
+        }
         self.expiry_guard.abort();
         self.connection.close(0u8.into(), b"local shutdown");
     }
@@ -269,6 +274,7 @@ impl DirectEndpoint {
             scheduler: Scheduler::default(),
             receiver: Receiver::default(),
             expiry_guard,
+            authorization_guard: None,
         })
     }
 
@@ -278,6 +284,34 @@ impl DirectEndpoint {
 }
 
 impl PeerConnection {
+    /// Bind one trusted host authorization lifetime. Completion, cancellation
+    /// or panic of its owned watcher closes the link. This is not a peer command
+    /// or a replacement for TLS/MLS identity checks; it cannot be rebound.
+    pub fn bind_local_authorization(
+        mut self,
+        revoked: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<Self, Error> {
+        if self.authorization_guard.is_some() {
+            return Err(Error("local authorization already bound"));
+        }
+        struct CloseOnDrop(quinn::Connection);
+        impl Drop for CloseOnDrop {
+            fn drop(&mut self) {
+                self.0.close(1u8.into(), b"local authorization revoked");
+            }
+        }
+        let guard = CloseOnDrop(self.connection.clone());
+        self.authorization_guard = Some(tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = revoked => {},
+                _ = guard.0.closed() => {},
+            }
+            drop(guard);
+        }));
+        Ok(self)
+    }
+
     /// Identity and key package authenticated by this connection's pinned TLS
     /// certificate. The caller must still have verified the identity out of band.
     pub fn verified_peer(&self) -> &VerifiedPeer {
@@ -597,5 +631,45 @@ mod tests {
             .unwrap()
             .is_err());
         assert!(outbound.peer.expires_at() <= unix_now().unwrap());
+    }
+
+    #[tokio::test]
+    async fn authorization_watcher_revocation_abort_and_panic_fail_closed() {
+        for event in 0..3 {
+            let (_a, _b, outbound, mut inbound) = pair().await;
+            let (revoke, revoked) = tokio::sync::oneshot::channel();
+            let outbound = outbound
+                .bind_local_authorization(async move {
+                    let _ = revoked.await;
+                    assert!(event != 2, "synthetic authorization watcher panic");
+                })
+                .unwrap();
+            match event {
+                0 | 2 => {
+                    revoke.send(()).unwrap();
+                }
+                _ => outbound.authorization_guard.as_ref().unwrap().abort(),
+            }
+            assert!(timeout(Duration::from_secs(2), inbound.receive())
+                .await
+                .unwrap()
+                .is_err());
+            assert!(outbound.is_closed());
+        }
+    }
+
+    #[tokio::test]
+    async fn local_authorization_cannot_be_replaced() {
+        let (_a, _b, outbound, mut inbound) = pair().await;
+        let outbound = outbound
+            .bind_local_authorization(std::future::pending())
+            .unwrap();
+        assert!(outbound
+            .bind_local_authorization(std::future::pending())
+            .is_err());
+        assert!(timeout(Duration::from_secs(2), inbound.receive())
+            .await
+            .unwrap()
+            .is_err());
     }
 }

@@ -160,6 +160,7 @@ impl State {
                 current,
                 signed: e.signed.clone(),
                 last_good,
+                grant: crate::Grant::new(),
             };
             if entries.insert(e.identity.clone(), entry).is_some() {
                 return Err(Error::Invalid);
@@ -188,6 +189,12 @@ struct Active {
 /// indistinguishable from current state without an external trusted anchor.
 pub struct DiscoveryVault {
     active: Option<Active>,
+    revocation: crate::Grant,
+}
+impl Drop for DiscoveryVault {
+    fn drop(&mut self) {
+        self.lock();
+    }
 }
 impl DiscoveryVault {
     pub fn create(
@@ -209,6 +216,7 @@ impl DiscoveryVault {
         let store = Store::create(path, passphrase, &state.encode()?)?;
         Ok(Self {
             active: Some(Active { store, state }),
+            revocation: crate::Grant::new(),
         })
     }
 
@@ -218,15 +226,23 @@ impl DiscoveryVault {
         let state = State::decode(&bytes, expected_owner)?;
         let mut vault = Self {
             active: Some(Active { store, state }),
+            revocation: crate::Grant::new(),
         };
         vault.prepare(now)?;
         Ok(vault)
     }
 
     pub fn is_unlocked(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() && !self.revocation.handle().is_revoked()
+    }
+    pub fn revocation_handle(&self) -> crate::RevocationHandle {
+        self.revocation.handle()
     }
     pub fn lock(&mut self) {
+        self.revocation.revoke();
+        if let Some(active) = &self.active {
+            active.state.directory.revoke_all();
+        }
         self.active = None;
     }
 
@@ -234,18 +250,28 @@ impl DiscoveryVault {
         Ok(&self.active.as_ref().ok_or(Error::Locked)?.state)
     }
 
-    fn commit(&mut self, next: State) -> Result<()> {
+    fn commit(&mut self, mut next: State) -> Result<()> {
         let bytes = next.encode()?; // Quota refusal leaves existing state intact.
         let active = self.active.as_mut().ok_or(Error::Locked)?;
         if let Err(error) = active.store.save(&bytes) {
             self.lock();
             return Err(error.into());
         }
+        if self.revocation.handle().is_revoked() {
+            self.lock();
+            return Err(Error::Locked);
+        }
+        next.directory
+            .retain_unchanged_grants(&mut active.state.directory);
         active.state = next;
         Ok(())
     }
 
     fn prepare(&mut self, now: u64) -> Result<()> {
+        if self.revocation.handle().is_revoked() {
+            self.lock();
+            return Err(Error::Locked);
+        }
         let active = self.active.as_ref().ok_or(Error::Locked)?;
         if let Err(error) = active.store.check_current() {
             self.lock();
@@ -305,13 +331,15 @@ impl DiscoveryVault {
     }
     pub fn plan(&mut self, approval: DialApproval, now: u64) -> Result<DialPlan> {
         self.prepare(now)?;
-        Ok(self
+        let mut plan = self
             .active
             .as_mut()
             .ok_or(Error::Locked)?
             .state
             .directory
-            .plan(approval, now)?)
+            .plan(approval, now)?;
+        plan.authorization = plan.authorization.clone().with_owner(&self.revocation);
+        Ok(plan)
     }
     pub fn block(&mut self, identity: &str, now: u64) -> Result<()> {
         self.change(now, |s| Ok(s.directory.block(identity)?))

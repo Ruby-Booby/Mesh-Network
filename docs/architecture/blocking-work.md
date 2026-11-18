@@ -4,6 +4,8 @@ Updated 2026-11-13. Implemented in the experimental `tripath-network` coordinato
 
 November 16 extension: [DiscoveryCache](../protocols/discovery-cache.md) now uses this same admission/execution pool and owned-state boundary for its encrypted directory and publisher counter. The 16/2 limits are shared with conversation work, not added per cache. Its workers also own no network handles; cancelled operations require reopening even when a commit completes.
 
+November 17 extension: the cache retains a [local revocation capability](../protocols/local-dial-revocation.md) outside its worker. Cancelling a polled cache operation invalidates issued dial permissions immediately without waiting for worker-owned state to be dropped. This permission change does not interrupt a running disk commit or promise immediate key erasure.
+
 ## Ownership and resource limits
 
 Explicit coordinator database operations, Argon2id create/unlock, durable message encryption/decryption and MLS confirmation steps execute through Tokio `spawn_blocking`. The networking task retains the connection and awaits the result. A worker never owns a transport handle and cannot send a packet, receipt or acknowledgment itself. The existing MLS, TLS, A/B/C framing, atomic storage and message protocols are unchanged.

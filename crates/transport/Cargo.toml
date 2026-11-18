@@ -10,7 +10,7 @@ tripath-scheduler = { path = "../scheduler" }
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "zeroize"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 thiserror.workspace = true
 
 [dev-dependencies]

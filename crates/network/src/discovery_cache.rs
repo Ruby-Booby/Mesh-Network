@@ -9,7 +9,7 @@ use crate::{
 use std::{net::SocketAddr, path::Path};
 use tripath_discovery::{
     persistent::{CacheLimits, DiscoveryVault},
-    DialApproval, DialPlan, ImportStatus,
+    DialApproval, DialPlan, ImportStatus, RevocationHandle,
 };
 use tripath_identity::{
     LocalIdentity, PeerAdvertisement, PeerLocation, MAX_LOCATION_ADDRESSES, MAX_LOCATION_BYTES,
@@ -19,6 +19,24 @@ use zeroize::Zeroizing;
 
 pub struct DiscoveryCache {
     vault: Owned<DiscoveryVault>,
+    revocation: RevocationHandle,
+}
+impl Drop for DiscoveryCache {
+    fn drop(&mut self) {
+        self.revocation.revoke();
+    }
+}
+
+struct CancelRevocation {
+    handle: RevocationHandle,
+    completed: bool,
+}
+impl Drop for CancelRevocation {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.handle.revoke();
+        }
+    }
 }
 
 fn identity_text(identity: &str) -> Result<String> {
@@ -29,6 +47,18 @@ fn identity_text(identity: &str) -> Result<String> {
 }
 
 impl DiscoveryCache {
+    async fn call<R: Send + 'static>(
+        &mut self,
+        operation: impl FnOnce(&mut DiscoveryVault) -> Result<R> + Send + 'static,
+    ) -> Result<R> {
+        let mut guard = CancelRevocation {
+            handle: self.revocation.clone(),
+            completed: false,
+        };
+        let result = self.vault.call(operation).await;
+        guard.completed = true;
+        result
+    }
     pub async fn create(
         path: &Path,
         passphrase: &str,
@@ -49,6 +79,7 @@ impl DiscoveryCache {
         })
         .await?;
         Ok(Self {
+            revocation: vault.revocation_handle(),
             vault: Owned::new(vault),
         })
     }
@@ -67,6 +98,7 @@ impl DiscoveryCache {
         })
         .await?;
         Ok(Self {
+            revocation: vault.revocation_handle(),
             vault: Owned::new(vault),
         })
     }
@@ -77,23 +109,22 @@ impl DiscoveryCache {
         self.vault.get_mut().is_some_and(|v| v.is_unlocked())
     }
     pub fn lock(&mut self) {
+        self.revocation.revoke();
         if let Some(vault) = self.vault.get_mut() {
             vault.lock();
         }
     }
     pub async fn len(&mut self) -> Result<usize> {
-        self.vault.call(|v| Ok(v.len(unix_now()?)?)).await
+        self.call(|v| Ok(v.len(unix_now()?)?)).await
     }
     pub async fn is_empty(&mut self) -> Result<bool> {
         Ok(self.len().await? == 0)
     }
     pub async fn publisher_sequence(&mut self) -> Result<u64> {
-        self.vault
-            .call(|v| Ok(v.publisher_sequence(unix_now()?)?))
-            .await
+        self.call(|v| Ok(v.publisher_sequence(unix_now()?)?)).await
     }
     pub async fn purge(&mut self) -> Result<()> {
-        self.vault.call(|v| Ok(v.purge(unix_now()?)?)).await
+        self.call(|v| Ok(v.purge(unix_now()?)?)).await
     }
     pub async fn import(&mut self, json: &str, expected_identity: &str) -> Result<ImportStatus> {
         if json.len() > MAX_LOCATION_BYTES {
@@ -101,31 +132,25 @@ impl DiscoveryCache {
         }
         let owner = identity_text(expected_identity)?;
         let json = Zeroizing::new(json.to_owned());
-        self.vault
-            .call(move |v| Ok(v.import(&json, &owner, unix_now()?)?))
+        self.call(move |v| Ok(v.import(&json, &owner, unix_now()?)?))
             .await
     }
     pub async fn plan(&mut self, approval: DialApproval) -> Result<DialPlan> {
-        self.vault
-            .call(move |v| Ok(v.plan(approval, unix_now()?)?))
-            .await
+        self.call(move |v| Ok(v.plan(approval, unix_now()?)?)).await
     }
     pub async fn block(&mut self, identity: &str) -> Result<()> {
         let identity = identity_text(identity)?;
-        self.vault
-            .call(move |v| Ok(v.block(&identity, unix_now()?)?))
+        self.call(move |v| Ok(v.block(&identity, unix_now()?)?))
             .await
     }
     pub async fn unblock(&mut self, identity: &str) -> Result<()> {
         let identity = identity_text(identity)?;
-        self.vault
-            .call(move |v| Ok(v.unblock(&identity, unix_now()?)?))
+        self.call(move |v| Ok(v.unblock(&identity, unix_now()?)?))
             .await
     }
     pub async fn forget(&mut self, identity: &str) -> Result<()> {
         let identity = identity_text(identity)?;
-        self.vault
-            .call(move |v| Ok(v.forget(&identity, unix_now()?)?))
+        self.call(move |v| Ok(v.forget(&identity, unix_now()?)?))
             .await
     }
     pub async fn record_authenticated_success(
@@ -135,11 +160,10 @@ impl DiscoveryCache {
         address: SocketAddr,
     ) -> Result<()> {
         let identity = identity_text(identity)?;
-        self.vault
-            .call(move |v| {
-                Ok(v.record_authenticated_success(&identity, sequence, address, unix_now()?)?)
-            })
-            .await
+        self.call(move |v| {
+            Ok(v.record_authenticated_success(&identity, sequence, address, unix_now()?)?)
+        })
+        .await
     }
     pub async fn issue_location(
         &mut self,
@@ -153,11 +177,10 @@ impl DiscoveryCache {
         let identity = identity.clone();
         let advertisement = advertisement.clone();
         let addresses = addresses.to_vec();
-        self.vault
-            .call(move |v| {
-                Ok(v.issue_location(&identity, &advertisement, &addresses, unix_now()?)?)
-            })
-            .await
+        self.call(move |v| {
+            Ok(v.issue_location(&identity, &advertisement, &addresses, unix_now()?)?)
+        })
+        .await
     }
 }
 
@@ -227,7 +250,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn cancelled_cache_work_can_commit_but_cannot_reuse_state() {
+    async fn cancelled_cache_work_revokes_before_blocked_worker_finishes() {
         use std::{sync::mpsc, time::Duration};
         use tokio::sync::oneshot;
         let _serial = crate::tests::SERIAL.lock().await;
@@ -238,20 +261,34 @@ mod tests {
         let mut cache = DiscoveryCache::create(&path, PASS, &identity.id(), limits())
             .await
             .unwrap();
+        let addresses = ["127.0.0.1:4101".parse().unwrap()];
+        let raw = identity
+            .locate(&ad, &addresses, 1, unix_now().unwrap())
+            .unwrap();
+        cache
+            .import(&raw.to_json().unwrap(), &identity.id())
+            .await
+            .unwrap();
+        let plan = cache
+            .plan(DialApproval::approve_exact(&identity.id(), &addresses).unwrap())
+            .await
+            .unwrap();
+        assert!(!plan.authorization().is_revoked());
         let (started, has_started) = oneshot::channel();
         let (release, wait) = mpsc::channel();
         let (done, finished) = oneshot::channel();
         let owner = identity.clone();
-        // Test-only timing gate surrounds a real signed-record storage commit.
-        let mut future = Box::pin(cache.vault.call(move |v| {
-            let _ = started.send(());
-            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Commit real state, then hold the result behind a test-only timing gate.
+        // Cancellation must revoke existing grants before this worker can exit.
+        let mut future = Box::pin(cache.call(move |v| {
             let result = v.issue_location(
                 &owner,
                 &ad,
                 &["127.0.0.1:4101".parse().unwrap()],
                 unix_now()?,
             );
+            let _ = started.send(());
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
             let _ = done.send(result.is_ok());
             Ok(result?)
         }));
@@ -261,6 +298,7 @@ mod tests {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
         drop(future);
+        assert!(plan.authorization().is_revoked());
         assert!(!cache.is_unlocked());
         assert!(matches!(
             cache.publisher_sequence().await,
@@ -275,5 +313,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reopened.publisher_sequence().await.unwrap(), 1);
+        assert!(plan.authorization().is_revoked());
+        assert!(!reopened
+            .plan(DialApproval::approve_exact(&identity.id(), &addresses).unwrap())
+            .await
+            .unwrap()
+            .authorization()
+            .is_revoked());
     }
 }

@@ -2,6 +2,8 @@
 
 Date: 2026-11-16. First-party incremental review, not the required independent assessment or final integrated audit.
 
+Follow-up November 17: DC04 is addressed for issued native plans/links in the [local revocation review](local-revocation-review.md), including cancellation without waiting for blocking workers. The original findings below remain historical; GUI integration and cross-process policy remain incomplete.
+
 ## Audit scope and disposition
 
 Reviewed the existing identity/location validation, memory directory, storage encryption/transaction checks, network dial ownership and bounded workers before extending them. The existing [repository audit](../architecture/repository-audit.md) and [peer-location review](discovery-review.md) remain historical evidence. No existing discovery service, private routing or collector was found in these paths. Working direct TLS/MLS/A/B/C behavior was preserved.

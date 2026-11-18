@@ -193,12 +193,15 @@ fn competing_writers_and_tampering_lock_cached_reads_and_writes() {
         .import(&record(&peer, 1, 1000), &peer.id(), 1000)
         .unwrap();
     let mut stale = DiscoveryVault::open(&path, PASS, &owner.id(), 1000).unwrap();
+    let stale_plan = stale.plan(approval(&peer), 1000).unwrap();
     vault.block(&peer.id(), 1000).unwrap();
+    assert!(stale_plan.valid_at(1000)); // Independent owners have no filesystem watcher.
     assert!(matches!(
         stale.plan(approval(&peer), 1000),
         Err(Error::Storage(_))
     ));
     assert!(!stale.is_unlocked());
+    assert!(stale_plan.authorization().is_revoked());
     let mut stale = DiscoveryVault::open(&path, PASS, &owner.id(), 1000).unwrap();
     vault.unblock(&peer.id(), 1000).unwrap();
     assert!(matches!(
@@ -234,11 +237,13 @@ fn byte_quota_and_no_clobber_preserve_existing_state() {
     )
     .unwrap();
     vault.import(&record(&a, 1, 1000), &a.id(), 1000).unwrap();
+    let retained_plan = vault.plan(approval(&a), 1000).unwrap();
     assert!(matches!(
         vault.import(&record(&b, 1, 1000), &b.id(), 1000),
         Err(Error::Capacity)
     ));
     assert!(vault.is_unlocked());
+    assert!(retained_plan.valid_at(1000));
     assert_eq!(vault.len(1000).unwrap(), 1);
     assert!(DiscoveryVault::create(&path, PASS, &owner.id(), limits(), 1000).is_err());
     drop(vault);
@@ -330,4 +335,114 @@ fn complete_valid_backup_rollback_is_explicitly_not_detectable() {
     assert_eq!(restored.publisher_sequence(1001).unwrap(), 0);
     // This regression test prevents documentation from claiming anti-rollback
     // protection against replacement of the entire authenticated database.
+}
+
+#[test]
+fn committed_permissions_survive_harmless_updates_and_revoke_on_block_lock_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("grants.db");
+    let owner = LocalIdentity::generate();
+    let a = LocalIdentity::generate();
+    let b = LocalIdentity::generate();
+    let mut vault = create(&path, &owner);
+    let raw = record(&a, 1, 1000);
+    vault.import(&raw, &a.id(), 1000).unwrap();
+    let first = vault.plan(approval(&a), 1000).unwrap();
+    vault.import(&record(&b, 1, 1000), &b.id(), 1000).unwrap();
+    vault.import(&raw, &a.id(), 1000).unwrap();
+    vault
+        .record_authenticated_success(&a.id(), 1, addresses()[1], 1000)
+        .unwrap();
+    vault.len(1001).unwrap();
+    assert!(first.valid_at(1001));
+    let other = vault.plan(approval(&b), 1001).unwrap();
+    vault.block(&a.id(), 1001).unwrap();
+    assert!(first.authorization().is_revoked());
+    assert!(other.valid_at(1001));
+    vault.unblock(&a.id(), 1001).unwrap();
+    vault.import(&record(&a, 2, 1001), &a.id(), 1001).unwrap();
+    let second = vault.plan(approval(&a), 1001).unwrap();
+    assert!(second.valid_at(1001));
+    vault.lock();
+    assert!(second.authorization().is_revoked());
+    assert!(other.authorization().is_revoked());
+    let mut reopened = DiscoveryVault::open(&path, PASS, &owner.id(), 1001).unwrap();
+    assert!(second.authorization().is_revoked());
+    let fresh = reopened.plan(approval(&a), 1001).unwrap();
+    assert!(fresh.valid_at(1001));
+    drop(reopened);
+    assert!(fresh.authorization().is_revoked());
+}
+
+#[test]
+fn rejected_staging_preserves_grants_but_commit_failure_revokes_all() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("grant-failure.db");
+    let owner = LocalIdentity::generate();
+    let peer = LocalIdentity::generate();
+    let mut vault = create(&path, &owner);
+    vault
+        .import(&record(&peer, 2, 1000), &peer.id(), 1000)
+        .unwrap();
+    let active = vault.plan(approval(&peer), 1000).unwrap();
+    assert!(vault
+        .import(&record(&peer, 1, 1000), &peer.id(), 1000)
+        .is_err());
+    assert!(active.valid_at(1000));
+    rusqlite::Connection::open(&path).unwrap().execute_batch("CREATE TRIGGER fail_write BEFORE UPDATE ON vault BEGIN SELECT RAISE(FAIL,'synthetic storage failure'); END;").unwrap();
+    assert!(matches!(
+        vault.block(&peer.id(), 1000),
+        Err(Error::Storage(_))
+    ));
+    assert!(!vault.is_unlocked());
+    assert!(active.authorization().is_revoked());
+}
+
+#[test]
+fn separate_local_revocation_handle_locks_access_without_deleting_committed_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("local-revocation.db");
+    let owner = LocalIdentity::generate();
+    let peer = LocalIdentity::generate();
+    let mut vault = create(&path, &owner);
+    vault
+        .import(&record(&peer, 1, 1000), &peer.id(), 1000)
+        .unwrap();
+    let plan = vault.plan(approval(&peer), 1000).unwrap();
+    let cancellation = vault.revocation_handle();
+    let copy = cancellation.clone();
+    cancellation.revoke();
+    cancellation.revoke(); // Idempotent, irreversible for this owner instance.
+    assert!(copy.is_revoked());
+    assert!(plan.authorization().is_revoked());
+    assert!(!vault.is_unlocked());
+    assert!(matches!(vault.len(1000), Err(Error::Locked)));
+    drop(vault);
+    let mut reopened = DiscoveryVault::open(&path, PASS, &owner.id(), 1000).unwrap();
+    let fresh = reopened.plan(approval(&peer), 1000).unwrap();
+    copy.revoke(); // Cannot reach a separately reopened owner.
+    assert!(fresh.valid_at(1000));
+    assert!(plan.authorization().is_revoked());
+    drop(reopened);
+    assert!(fresh.authorization().is_revoked());
+}
+
+#[test]
+fn disk_tampering_revokes_grants_when_access_check_detects_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("grant-tamper.db");
+    let owner = LocalIdentity::generate();
+    let peer = LocalIdentity::generate();
+    let mut vault = create(&path, &owner);
+    vault
+        .import(&record(&peer, 1, 1000), &peer.id(), 1000)
+        .unwrap();
+    let active = vault.plan(approval(&peer), 1000).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE vault SET blob=zeroblob(60)", [])
+        .unwrap();
+    assert!(!active.authorization().is_revoked()); // No filesystem watcher is claimed.
+    assert!(vault.len(1000).is_err());
+    assert!(active.authorization().is_revoked());
 }

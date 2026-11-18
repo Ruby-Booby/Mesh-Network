@@ -10,9 +10,9 @@ Implemented source lives only in modules with real behavior:
 - crates/storage — transactional SQLite encrypted vault.
 - crates/messaging — experimental two-member MLS adapter, root-bound credentials, encrypted delivery records/history, fresh-session recovery and adversarial tests; live ratchets are not persisted. Not connected to the desktop app.
 - crates/scheduler — CSPRNG selection of A/B/C logical tracks, fixed-size frames and bounded replay/reordering window; no cover traffic or adaptive congestion policy yet.
-- crates/transport — explicit Direct-mode QUIC with pinned mutual TLS, resource bounds, real socket tests and an ephemeral loopback example.
-- crates/discovery — bounded memory-only directory for manually exchanged signed locations, sequence watermarks, local blocking and exact destination approval. No DHT/bootstrap service, DNS, NAT traversal or public query listener.
-- crates/network — confirmed MLS lifecycle, bounded handshake/application framing, queued sends/ACKs, explicitly approved missing-vault repair, owned blocking jobs and cancellation-safe connection ownership. Reuses messaging/transport/storage; no discovery, listener or daemon is started by this library.
+- crates/transport — explicit Direct-mode QUIC with pinned mutual TLS, resource bounds, expiry/local-authorization guards, real socket tests and an ephemeral loopback example.
+- crates/discovery — bounded memory directory and optional encrypted persistent cache for manually exchanged signed locations, sequence watermarks, local blocking, exact destination approval and revocable local permissions. No DHT/bootstrap service, DNS, NAT traversal or public query listener.
+- crates/network — confirmed MLS lifecycle, bounded handshake/application framing, queued sends/ACKs, explicitly approved missing-vault repair, owned blocking jobs, async discovery cache and bounded approved dialing with revocation. Reuses discovery/messaging/transport/storage; no background discovery, listener service or daemon is started by this library.
 - tests/integration, tests/adversarial — acceptance mapping and actual test locations.
 - docs/architecture, docs/protocols, docs/security — decisions, boundaries and results.
 

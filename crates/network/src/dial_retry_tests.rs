@@ -27,7 +27,11 @@ fn policy(rounds: u8) -> DialPolicy {
         },
     }
 }
-fn plan(id: &LocalIdentity, ad: &PeerAdvertisement, address: SocketAddr) -> DialPlan {
+fn plan(
+    id: &LocalIdentity,
+    ad: &PeerAdvertisement,
+    address: SocketAddr,
+) -> (PeerDirectory, DialPlan) {
     let now = unix_now().unwrap();
     let mut directory = PeerDirectory::new(1).unwrap();
     directory
@@ -40,12 +44,13 @@ fn plan(id: &LocalIdentity, ad: &PeerAdvertisement, address: SocketAddr) -> Dial
             now,
         )
         .unwrap();
-    directory
+    let planned = directory
         .plan(
             DialApproval::approve_exact(&id.id(), &[address]).unwrap(),
             now,
         )
-        .unwrap()
+        .unwrap();
+    (directory, planned)
 }
 fn silent() -> UdpSocket {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -135,14 +140,9 @@ async fn returning_peer_is_retried_then_delivers_real_encrypted_text() {
         let connection = endpoint.accept().await.unwrap();
         (endpoint, connection)
     };
+    let (_directory, planned) = plan(&b, &ad, address);
     let (dialed, (server, incoming)) = tokio::join!(
-        connect_plan_with_policy(
-            plan(&b, &ad, address),
-            "127.0.0.1:0".parse().unwrap(),
-            mode(),
-            &ac,
-            policy
-        ),
+        connect_plan_with_policy(planned, "127.0.0.1:0".parse().unwrap(), mode(), &ac, policy),
         listener,
     );
     let dialed = dialed.unwrap();
@@ -179,8 +179,9 @@ async fn attempt_limit_and_total_deadline_stop_probing() {
     let _serial = crate::tests::SERIAL.lock().await;
     let (id, credentials, ad) = fixture();
     let target = silent();
+    let (_directory, planned) = plan(&id, &ad, target.local_addr().unwrap());
     let result = connect_plan_with_policy(
-        plan(&id, &ad, target.local_addr().unwrap()),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         mode(),
         &credentials,
@@ -198,8 +199,9 @@ async fn attempt_limit_and_total_deadline_stop_probing() {
         ..policy(32)
     };
     let target = silent();
+    let (_directory, planned) = plan(&id, &ad, target.local_addr().unwrap());
     let result = connect_plan_with_policy(
-        plan(&id, &ad, target.local_addr().unwrap()),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         mode(),
         &credentials,
@@ -220,8 +222,9 @@ async fn cancellation_during_backoff_prevents_another_attempt() {
         max_backoff: Duration::from_secs(1),
         ..policy(3)
     };
+    let (_directory, planned) = plan(&id, &ad, target.local_addr().unwrap());
     let mut future = Box::pin(connect_plan_with_policy(
-        plan(&id, &ad, target.local_addr().unwrap()),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         mode(),
         &credentials,
@@ -258,8 +261,9 @@ async fn expired_location_during_backoff_cannot_authorize_a_retry() {
         total_timeout: Duration::from_secs(10),
         ..policy(3)
     };
+    let (_directory, planned) = plan(&id, &ad, target.local_addr().unwrap());
     let result = connect_plan_with_policy(
-        plan(&id, &ad, target.local_addr().unwrap()),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         mode(),
         &credentials,
@@ -285,8 +289,9 @@ fn retry_and_keepalive_never_override_privacy_or_invalid_policy() {
         ..policy(3)
     };
     let mut context = Context::from_waker(Waker::noop());
+    let (_directory, planned) = plan(&id, &ad, address);
     let mut privacy = Box::pin(connect_plan_with_policy(
-        plan(&id, &ad, address),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         RoutingMode::Privacy,
         &credentials,
@@ -296,8 +301,9 @@ fn retry_and_keepalive_never_override_privacy_or_invalid_policy() {
         privacy.as_mut().poll(&mut context),
         Poll::Ready(Err(Error::Transport(_)))
     ));
+    let (_directory, planned) = plan(&id, &ad, address);
     let mut invalid = Box::pin(connect_plan_with_policy(
-        plan(&id, &ad, address),
+        planned,
         "127.0.0.1:0".parse().unwrap(),
         mode(),
         &credentials,
@@ -310,4 +316,76 @@ fn retry_and_keepalive_never_override_privacy_or_invalid_policy() {
         invalid.as_mut().poll(&mut context),
         Poll::Ready(Err(Error::DialPolicy))
     ));
+}
+
+#[test]
+fn revoked_or_dropped_owner_refuses_before_socket_runtime() {
+    let (id, credentials, ad) = fixture();
+    let address = "127.0.0.1:4011".parse().unwrap();
+    for drop_owner in [false, true] {
+        let (mut directory, planned) = plan(&id, &ad, address);
+        if !drop_owner {
+            directory.block(&id.id()).unwrap();
+        }
+        drop(directory);
+        let mut future = Box::pin(connect_plan(
+            planned,
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &credentials,
+        ));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(matches!(
+            future.as_mut().poll(&mut context),
+            Poll::Ready(Err(Error::Discovery(tripath_discovery::Error::Revoked)))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn permission_revocation_interrupts_handshake_and_backoff() {
+    let _serial = crate::tests::SERIAL.lock().await;
+    let (id, credentials, ad) = fixture();
+    for in_backoff in [false, true] {
+        let target = silent();
+        let (mut directory, planned) = plan(&id, &ad, target.local_addr().unwrap());
+        let policy = DialPolicy {
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(1),
+            total_timeout: Duration::from_secs(10),
+            connection: ConnectionPolicy {
+                handshake_timeout: if in_backoff {
+                    Duration::from_millis(150)
+                } else {
+                    Duration::from_secs(5)
+                },
+                ..ConnectionPolicy::default()
+            },
+            ..policy(3)
+        };
+        let mut future = Box::pin(connect_plan_with_policy(
+            planned,
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &credentials,
+            policy,
+        ));
+        tokio::select! {
+            _ = &mut future => panic!("silent peer completed before revocation"),
+            _ = tokio::time::sleep(Duration::from_millis(if in_backoff { 350 } else { 100 })) => {},
+        }
+        let mut attempts = drain_attempts(&target);
+        assert_eq!(attempts.len(), 1);
+        directory.block(&id.id()).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(1), future)
+            .await
+            .unwrap();
+        assert!(matches!(
+            result,
+            Err(Error::Discovery(tripath_discovery::Error::Revoked))
+        ));
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        attempts.extend(drain_attempts(&target));
+        assert_eq!(attempts.len(), 1);
+    }
 }

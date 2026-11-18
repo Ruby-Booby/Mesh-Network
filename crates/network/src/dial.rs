@@ -69,9 +69,25 @@ pub async fn connect_plan_with_policy(
     policy: DialPolicy,
 ) -> Result<DialedPeer> {
     policy.validate()?;
-    if !plan.valid_at(unix_now()?) {
-        return Err(tripath_discovery::Error::Expired.into());
+    let authorization = plan.authorization();
+    if authorization.is_revoked() {
+        return Err(tripath_discovery::Error::Revoked.into());
     }
+    tokio::select! {
+        biased;
+        _ = authorization.revoked() => Err(tripath_discovery::Error::Revoked.into()),
+        result = dial_authorized(&plan, local_address, mode, credentials, policy) => result,
+    }
+}
+
+async fn dial_authorized(
+    plan: &DialPlan,
+    local_address: SocketAddr,
+    mode: RoutingMode,
+    credentials: &Credentials,
+    policy: DialPolicy,
+) -> Result<DialedPeer> {
+    check_plan(plan)?;
     // DirectEndpoint refuses Privacy mode before any socket is created.
     let deadline = tokio::time::Instant::now() + policy.total_timeout;
     let mut guard = EndpointGuard(Some(DirectEndpoint::bind_with_policy(
@@ -92,9 +108,7 @@ pub async fn connect_plan_with_policy(
             if tokio::time::Instant::now() >= deadline {
                 return Err(Error::DialDeadline);
             }
-            if !plan.valid_at(unix_now()?) {
-                return Err(tripath_discovery::Error::Expired.into());
-            }
+            check_plan(plan)?;
             let endpoint = guard.0.as_ref().ok_or(Error::Disconnected)?;
             attempts += 1;
             if let Ok(connection) = tokio::time::timeout_at(deadline, endpoint.connect(*address))
@@ -105,10 +119,14 @@ pub async fn connect_plan_with_policy(
                     connection.close();
                     return Err(Error::DialDeadline);
                 }
-                if !plan.valid_at(unix_now()?) {
+                if let Err(error) = check_plan(plan) {
                     connection.close();
-                    return Err(tripath_discovery::Error::Expired.into());
+                    return Err(error);
                 }
+                let authorization = plan.authorization();
+                let connection = connection.bind_local_authorization(async move {
+                    authorization.revoked().await;
+                })?;
                 return Ok(DialedPeer {
                     endpoint: guard.0.take().ok_or(Error::Disconnected)?,
                     connection,
@@ -120,13 +138,21 @@ pub async fn connect_plan_with_policy(
             }
         }
     }
-    if !plan.valid_at(unix_now()?) {
-        return Err(tripath_discovery::Error::Expired.into());
-    }
+    check_plan(plan)?;
     if tokio::time::Instant::now() >= deadline {
         return Err(Error::DialDeadline);
     }
     Err(Error::Unreachable)
+}
+
+fn check_plan(plan: &DialPlan) -> Result<()> {
+    if plan.authorization().is_revoked() {
+        return Err(tripath_discovery::Error::Revoked.into());
+    }
+    if !plan.valid_at(unix_now()?) {
+        return Err(tripath_discovery::Error::Expired.into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -186,6 +212,7 @@ mod tests {
         let _serial = crate::tests::SERIAL.lock().await;
         let a = LocalIdentity::generate();
         let b = LocalIdentity::generate();
+        let blocked_identity = b.id();
         let ap = PendingConversation::new(&a).unwrap();
         let bp = PendingConversation::new(&b).unwrap();
         let ac = Credentials::generate().unwrap();
@@ -294,6 +321,20 @@ mod tests {
             "discovered, pinned and encrypted"
         );
         assert!(a.queued().await.unwrap().is_empty());
+        a.queue_text("retain locally after authorization revocation")
+            .await
+            .unwrap();
+        cache.block(&blocked_identity).await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(3), a.receive())
+            .await
+            .unwrap()
+            .is_err());
+        assert!(tokio::time::timeout(Duration::from_secs(3), b.receive())
+            .await
+            .unwrap()
+            .is_err());
+        assert_eq!(a.queued().await.unwrap().len(), 1);
+        assert_eq!(b.history().await.unwrap().len(), 1);
     }
 
     #[test]

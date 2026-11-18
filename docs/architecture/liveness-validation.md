@@ -2,6 +2,8 @@
 
 Date: 2026-11-17. Windows x86_64 MSVC, experimental native libraries. The desktop remains a local draft application; this is not completed unattended recovery or Internet-device validation.
 
+Subsequent [revocation validation](revocation-validation.md) supersedes the immutable-plan limitation for a single live native owner. This report preserves its original test results and limitations; dependency release gates remain open.
+
 ## Implemented
 
 Local connection policy configures bounded handshake/idle durations and optional keepalive, OFF by default. An owned runtime guard closes connections when signed peer bindings expire, even while transport control traffic continues. A monotonic lifetime bound prevents clock rollback extending the original connection lifetime. Existing application frame limits, replay/reordering checks, TLS pins and MLS establishment remain in force.

@@ -2,6 +2,8 @@
 
 Date: 2026-11-16. First-party review of signed peer locations, the bounded local directory and Direct-mode candidate dialing. Not an independent review or the final full-system audit.
 
+Follow-up November 17: D03 is addressed for plans/links issued by a single live native owner in the [local revocation review](local-revocation-review.md). The original findings below remain historical; GUI integration and cross-process policy remain incomplete.
+
 Follow-up: [encrypted cache review](discovery-cache-review.md) addresses D01's normal-restart loss and part of D04's persistence gap for the new persistent API. The raw memory directory, complete-backup rollback and other limitations below remain as scoped. This document records the preceding implementation.
 
 ## Audit and controls

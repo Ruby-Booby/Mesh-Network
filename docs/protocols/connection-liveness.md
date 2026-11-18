@@ -20,7 +20,7 @@ An authenticated connection receives an expiry guard: it closes when its signed 
 
 `DialedPeer::attempts()` counts all candidate attempts and `rounds()` reports the successful round. Exhausting all approved attempts returns `Unreachable`; exhausting the overall budget returns `DialDeadline`; invalid local limits return `DialPolicy` or a transport policy error; expired records return the discovery expiry error. Counts/status do not expose credentials or content. There is no progress subscription or persisted retry queue. The budget covers awaited handshakes and backoff, but cannot interrupt synchronous library/OS work, a stalled runtime, or QUIC drain immediately.
 
-The caller authorizes the retry budget as well as the destinations. Dropping the future closes the owned endpoint and prevents further rounds; QUIC drain can delay socket release. An outstanding plan is still a snapshot: the host must cancel the operation if blocking or other local permission changes occur. A record that expires during backoff cannot authorize another probe. No background retry service is installed.
+The caller authorizes the retry budget as well as the destinations. Dropping the future closes the owned endpoint and prevents further rounds; QUIC drain can delay socket release. Plans now observe [revocable local permissions](local-dial-revocation.md): changes made through the issuing directory/cache interrupt handshakes/backoff and close successfully dialed links. The host must keep that owner alive and route contact-policy changes into it; independent processes and cloned directories are separate owners. A record that expires during backoff cannot authorize another probe. No background retry service is installed.
 
 ## Validation and remaining limits
 

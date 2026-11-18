@@ -3,7 +3,10 @@
 use std::{collections::BTreeMap, net::SocketAddr};
 use tripath_identity::{PeerLocation, VerifiedLocation, VerifiedPeer, MAX_LOCATION_ADDRESSES};
 
+mod authorization;
 pub mod persistent;
+use authorization::Grant;
+pub use authorization::{DialAuthorization, RevocationHandle};
 
 pub const MAX_DIRECTORY_ENTRIES: usize = 4096;
 
@@ -25,6 +28,8 @@ pub enum Error {
     Conflict,
     #[error("no signed destination has exact local approval")]
     Unapproved,
+    #[error("local connection authorization was revoked or its owner was dropped")]
+    Revoked,
     #[error(transparent)]
     Identity(#[from] tripath_identity::Error),
 }
@@ -53,11 +58,12 @@ impl DialApproval {
     }
 }
 
-/// Snapshot of the signed record intersected with consumed local approval.
-/// A host must discard outstanding plans when contact policy changes.
+/// Signed record intersected with local approval and its owner's revocable
+/// lifetime. Keep the issuing directory/cache alive while using the plan/link.
 pub struct DialPlan {
     location: VerifiedLocation,
     addresses: Vec<SocketAddr>,
+    authorization: DialAuthorization,
 }
 impl DialPlan {
     pub fn peer(&self) -> &VerifiedPeer {
@@ -70,7 +76,10 @@ impl DialPlan {
         self.location.sequence()
     }
     pub fn valid_at(&self, now: u64) -> bool {
-        self.location.valid_at(now)
+        !self.authorization.is_revoked() && self.location.valid_at(now)
+    }
+    pub fn authorization(&self) -> DialAuthorization {
+        self.authorization.clone()
     }
 }
 
@@ -89,13 +98,25 @@ struct CachedLocation {
     verified_at: u64,
 }
 
-#[derive(Clone)]
 struct Entry {
     highest_sequence: u64,
     current: Option<VerifiedLocation>,
     signed: Option<CachedLocation>,
     last_good: Option<SocketAddr>,
     blocked: bool,
+    grant: Grant,
+}
+impl Clone for Entry {
+    fn clone(&self) -> Self {
+        Self {
+            highest_sequence: self.highest_sequence,
+            current: self.current.clone(),
+            signed: self.signed.clone(),
+            last_good: self.last_good,
+            blocked: self.blocked,
+            grant: Grant::new(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,11 +127,37 @@ pub enum ImportStatus {
 }
 
 #[derive(Clone)]
+/// Cloning copies records into a separate policy owner with independent grants.
 pub struct PeerDirectory {
     capacity: usize,
     entries: BTreeMap<String, Entry>,
 }
+impl Drop for PeerDirectory {
+    fn drop(&mut self) {
+        self.revoke_all();
+    }
+}
 impl PeerDirectory {
+    fn revoke_all(&self) {
+        for entry in self.entries.values() {
+            entry.grant.revoke();
+        }
+    }
+
+    // Only called after a successful encrypted commit. Staged clones have
+    // independent signals, so rejected mutations cannot revoke live grants.
+    fn retain_unchanged_grants(&mut self, previous: &mut Self) {
+        for (identity, old) in &mut previous.entries {
+            if let Some(next) = self.entries.get_mut(identity) {
+                if old.highest_sequence == next.highest_sequence
+                    && old.blocked == next.blocked
+                    && old.current == next.current
+                {
+                    std::mem::swap(&mut old.grant, &mut next.grant);
+                }
+            }
+        }
+    }
     pub fn new(capacity: usize) -> Result<Self> {
         if capacity == 0 || capacity > MAX_DIRECTORY_ENTRIES {
             return Err(Error::Invalid);
@@ -163,6 +210,8 @@ impl PeerDirectory {
                 entry.last_good = None;
             }
             entry.highest_sequence = location.sequence();
+            entry.grant.revoke();
+            entry.grant = Grant::new();
             entry.current = Some(location);
             entry.signed = Some(signed);
             return Ok(ImportStatus::Updated);
@@ -178,6 +227,7 @@ impl PeerDirectory {
                 signed: Some(signed),
                 last_good: None,
                 blocked: false,
+                grant: Grant::new(),
             },
         );
         Ok(ImportStatus::Inserted)
@@ -188,6 +238,7 @@ impl PeerDirectory {
     pub fn purge(&mut self, now: u64) {
         for entry in self.entries.values_mut() {
             if entry.current.as_ref().is_some_and(|r| !r.valid_at(now)) {
+                entry.grant.revoke();
                 entry.current = None;
                 entry.signed = None;
                 entry.last_good = None;
@@ -196,6 +247,7 @@ impl PeerDirectory {
     }
     pub fn block(&mut self, identity: &str) -> Result<()> {
         let entry = self.entries.get_mut(identity).ok_or(Error::Unknown)?;
+        entry.grant.revoke();
         entry.blocked = true;
         entry.current = None;
         entry.signed = None;
@@ -239,6 +291,7 @@ impl PeerDirectory {
         Ok(DialPlan {
             location: location.clone(),
             addresses,
+            authorization: entry.grant.authorization(),
         })
     }
     /// Only call after an actual TLS-authenticated success. Caller is trusted
@@ -292,6 +345,76 @@ mod tests {
     }
     fn approval(identity: &LocalIdentity) -> DialApproval {
         DialApproval::approve_exact(&identity.id(), &addresses()).unwrap()
+    }
+
+    #[test]
+    fn grants_are_entry_specific_and_never_revived_by_unblocking() {
+        let a = LocalIdentity::generate();
+        let b = LocalIdentity::generate();
+        let mut directory = PeerDirectory::new(2).unwrap();
+        directory
+            .import(&record(&a, 1, 1000, &addresses()), &a.id(), 1000)
+            .unwrap();
+        directory
+            .import(&record(&b, 1, 1000, &addresses()), &b.id(), 1000)
+            .unwrap();
+        let first = directory.plan(approval(&a), 1000).unwrap();
+        let other = directory.plan(approval(&b), 1000).unwrap();
+        directory.block(&a.id()).unwrap();
+        assert!(first.authorization().is_revoked());
+        assert!(!first.valid_at(1000));
+        assert!(other.valid_at(1000));
+        directory.unblock(&a.id()).unwrap();
+        directory
+            .import(&record(&a, 2, 1000, &addresses()), &a.id(), 1000)
+            .unwrap();
+        let second = directory.plan(approval(&a), 1000).unwrap();
+        assert!(second.valid_at(1000));
+        assert!(first.authorization().is_revoked());
+        directory.forget(&a.id());
+        assert!(second.authorization().is_revoked());
+        assert!(other.valid_at(1000));
+        drop(directory);
+        assert!(other.authorization().is_revoked());
+    }
+
+    #[test]
+    fn changed_records_and_expiry_revoke_but_health_and_rejected_imports_do_not() {
+        let a = LocalIdentity::generate();
+        let mut directory = PeerDirectory::new(1).unwrap();
+        let record_one = record(&a, 1, 1000, &addresses());
+        directory.import(&record_one, &a.id(), 1000).unwrap();
+        let first = directory.plan(approval(&a), 1000).unwrap();
+        directory.import(&record_one, &a.id(), 1000).unwrap();
+        directory
+            .record_authenticated_success(&a.id(), 1, addresses()[1], 1000)
+            .unwrap();
+        assert!(directory.import("{}", &a.id(), 1000).is_err());
+        assert!(first.valid_at(1000));
+        directory
+            .import(&record(&a, 2, 1000, &addresses()), &a.id(), 1000)
+            .unwrap();
+        assert!(first.authorization().is_revoked());
+        let second = directory.plan(approval(&a), 1000).unwrap();
+        directory.purge(1000 + LOCATION_TTL);
+        assert!(second.authorization().is_revoked());
+    }
+
+    #[test]
+    fn directory_clones_are_independent_local_policy_owners() {
+        let a = LocalIdentity::generate();
+        let mut original = PeerDirectory::new(1).unwrap();
+        original
+            .import(&record(&a, 1, 1000, &addresses()), &a.id(), 1000)
+            .unwrap();
+        let mut copy = original.clone();
+        let original_plan = original.plan(approval(&a), 1000).unwrap();
+        let copied_plan = copy.plan(approval(&a), 1000).unwrap();
+        copy.block(&a.id()).unwrap();
+        assert!(copied_plan.authorization().is_revoked());
+        assert!(original_plan.valid_at(1000));
+        drop(original);
+        assert!(original_plan.authorization().is_revoked());
     }
     #[test]
     fn rollback_and_equal_sequence_equivocation_do_not_replace_known_records() {

@@ -2,7 +2,7 @@
 
 DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
 
-Updated November 16, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
+Updated November 17, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
 
 ## Present software and control
 
@@ -32,7 +32,9 @@ The native coordinator now runs explicit vault and messaging crypto operations i
 
 The November 16 native discovery increments add manually shared signed records associating identity IDs with literal IP addresses/ports, public certificate/key-package material, sequence and expiry. An optional owner-bound encrypted cache now preserves records, address health, blocks, watermarks and a publisher sequence across normal restarts; the low-level directory can still be used in memory only. Expiry checks remove usable signed address/key records and health data, while minimal identity/sequence/block state remains until explicit forgetting or cache removal. Locked/offline caches clean up on next access after unlock. The cache contains no identity seeds, private TLS/MLS keys or dial permissions. Exact local destination approval is required before dialing, including after reopen. Records are not automatically published or queried; no DHT, private discovery or NAT service is added. Direct participants can see IP information. Whole older backups can restore older cache state. Developer collection remains absent.
 
-The November 17 connection increment permits locally authorized retry rounds through already approved addresses and optional QUIC keepalive. The defaults remain one pass and keepalive OFF. Keepalive processes/sends network control metadata, consumes resources and can expose ongoing connectivity; it stores no content or archive. Runtime-owned guards close links when signed peer bindings expire. There is no installed background service or delegated retry device. Hosts still need authorization, cancellation when contact policy changes, and fresh messaging keys for conversation recovery. The desktop does not yet expose these native-library controls.
+The November 17 connection increment permits locally authorized retry rounds through already approved addresses and optional QUIC keepalive. The defaults remain one pass and keepalive OFF. Keepalive processes/sends network control metadata, consumes resources and can expose ongoing connectivity; it stores no content or archive. Runtime-owned guards close links when signed peer bindings expire. There is no installed background service or delegated retry device. Hosts still need authorization and fresh messaging keys for conversation recovery. The desktop does not yet expose these native-library controls.
+
+The subsequent local revocation increment links dialed connections to their issuing native directory/cache. Blocking, forgetting or replacing that peer's record revokes affected permissions; locking/dropping the cache or cancelling its polled worker operation revokes its issued permissions. This stops retries and closes associated connections cooperatively, without deleting committed messages or recalling data already sent. Independent processes/caches do not share an instantaneous revocation channel. Detected database tampering revokes on the next authenticated access. These controls add no collection, data recipient, remote administrative command or destructive deletion path, and are not integrated into desktop contacts yet.
 
 ## Intended model requiring future implementation and review
 

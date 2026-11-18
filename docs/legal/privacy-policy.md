@@ -20,6 +20,8 @@ The experimental discovery library accepts manually exchanged signed location re
 
 Native-library callers may separately authorize bounded retries of approved destinations and optional keepalive control packets. Keepalive is OFF by default. These operations consume local/network resources and reveal connectivity metadata to the peer and network observers; they do not create chat messages, delivery acknowledgments or developer collection. Signed binding expiry closes the connection. No persistent retry service or GUI permission flow is implemented for these controls yet.
 
+Local native connection permissions now revoke when their issuing directory/cache blocks a peer or replaces its record, or when the cache locks, drops or cancels a polled operation. Affected dials stop and links close cooperatively. This does not delete committed messages or recall content already sent. Independent processes and desktop contact controls are not automatically synchronized. The cancellation mechanism adds no remote deletion or developer access.
+
 ## Required future disclosures before enabling networking
 
 Ordinary groups may permit the network developer to receive and decrypt eligible text. Default-ON access is allowed only under a current legally reviewed jurisdiction policy and satisfied consent conditions. Unknown, unreliable, unsupported or expired policies and missing consent mean access OFF. Access is distinct from saving: actual archiving requires active enrolled Developer Mode and manually enabled Collection Mode, effective group authorization and applicable consent/policy requirements.
