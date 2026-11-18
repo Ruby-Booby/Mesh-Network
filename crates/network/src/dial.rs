@@ -1,5 +1,5 @@
 //! Address candidates never bypass TLS, explicit Direct mode or A/B/C framing.
-use crate::{Error, Result};
+use crate::{DialPolicy, Error, Result};
 use std::net::SocketAddr;
 use tripath_discovery::DialPlan;
 use tripath_transport::{unix_now, Credentials, DirectEndpoint, PeerConnection, RoutingMode};
@@ -19,6 +19,7 @@ pub struct DialedPeer {
     address: SocketAddr,
     sequence: u64,
     attempts: usize,
+    rounds: u8,
 }
 impl DialedPeer {
     pub fn address(&self) -> SocketAddr {
@@ -29,6 +30,9 @@ impl DialedPeer {
     }
     pub fn attempts(&self) -> usize {
         self.attempts
+    }
+    pub fn rounds(&self) -> u8 {
+        self.rounds
     }
     /// Keep the endpoint alive while using its connection. Pass the connection
     /// to the shared coordinator; it has no alternative application transport.
@@ -45,40 +49,89 @@ pub async fn connect_plan(
     mode: RoutingMode,
     credentials: &Credentials,
 ) -> Result<DialedPeer> {
+    connect_plan_with_policy(
+        plan,
+        local_address,
+        mode,
+        credentials,
+        DialPolicy::default(),
+    )
+    .await
+}
+
+/// Retry only the consumed plan's exact approved candidates within a locally
+/// authorized budget. No discovery, rekeying, permission renewal or MLS retry.
+pub async fn connect_plan_with_policy(
+    plan: DialPlan,
+    local_address: SocketAddr,
+    mode: RoutingMode,
+    credentials: &Credentials,
+    policy: DialPolicy,
+) -> Result<DialedPeer> {
+    policy.validate()?;
     if !plan.valid_at(unix_now()?) {
         return Err(tripath_discovery::Error::Expired.into());
     }
     // DirectEndpoint refuses Privacy mode before any socket is created.
-    let mut guard = EndpointGuard(Some(DirectEndpoint::bind(
+    let deadline = tokio::time::Instant::now() + policy.total_timeout;
+    let mut guard = EndpointGuard(Some(DirectEndpoint::bind_with_policy(
         local_address,
         mode,
         credentials,
         plan.peer().clone(),
+        policy.connection,
     )?));
-    for (index, address) in plan.addresses().iter().enumerate() {
-        if !plan.valid_at(unix_now()?) {
-            return Err(tripath_discovery::Error::Expired.into());
+    let mut attempts = 0;
+    for round in 1..=policy.max_rounds {
+        if round > 1 {
+            tokio::time::timeout_at(deadline, tokio::time::sleep(policy.backoff(round - 1)))
+                .await
+                .map_err(|_| Error::DialDeadline)?;
         }
-        let endpoint = guard.0.as_ref().ok_or(Error::Disconnected)?;
-        if let Ok(connection) = endpoint.connect(*address).await {
+        for address in plan.addresses() {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(Error::DialDeadline);
+            }
             if !plan.valid_at(unix_now()?) {
-                connection.close();
                 return Err(tripath_discovery::Error::Expired.into());
             }
-            return Ok(DialedPeer {
-                endpoint: guard.0.take().ok_or(Error::Disconnected)?,
-                connection,
-                address: *address,
-                sequence: plan.sequence(),
-                attempts: index + 1,
-            });
+            let endpoint = guard.0.as_ref().ok_or(Error::Disconnected)?;
+            attempts += 1;
+            if let Ok(connection) = tokio::time::timeout_at(deadline, endpoint.connect(*address))
+                .await
+                .map_err(|_| Error::DialDeadline)?
+            {
+                if tokio::time::Instant::now() >= deadline {
+                    connection.close();
+                    return Err(Error::DialDeadline);
+                }
+                if !plan.valid_at(unix_now()?) {
+                    connection.close();
+                    return Err(tripath_discovery::Error::Expired.into());
+                }
+                return Ok(DialedPeer {
+                    endpoint: guard.0.take().ok_or(Error::Disconnected)?,
+                    connection,
+                    address: *address,
+                    sequence: plan.sequence(),
+                    attempts,
+                    rounds: round,
+                });
+            }
         }
     }
     if !plan.valid_at(unix_now()?) {
         return Err(tripath_discovery::Error::Expired.into());
     }
+    if tokio::time::Instant::now() >= deadline {
+        return Err(Error::DialDeadline);
+    }
     Err(Error::Unreachable)
 }
+
+#[cfg(test)]
+#[path = "dial_retry_tests.rs"]
+mod retry_tests;
 
 #[cfg(test)]
 mod tests {

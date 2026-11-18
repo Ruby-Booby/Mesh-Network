@@ -12,6 +12,10 @@ The coordinator's [owned worker boundary](docs/architecture/blocking-work.md) no
 
 The experimental [peer-location API](docs/protocols/peer-locations.md) supports manually exchanged signed addresses, sequence checks, exact destination approval and fallback among approved addresses for the same pinned peer. The [encrypted cache](docs/protocols/discovery-cache.md) preserves blocks, sequence watermarks and address health across normal restarts, and commits publisher counters before releasing signed records. Complete older backups can still roll state back. This is not a DHT, NAT traversal or private discovery service. Privacy mode still refuses to connect until relay routing exists.
 
+The [connection policy API](docs/protocols/connection-liveness.md) adds explicitly configured, bounded retries for approved destinations and optional keepalive (OFF by default). Signed peer authorization still expires and closes the link. Retrying TLS establishment does not automate fresh MLS key exchange or conversation recovery.
+
+The current full JavaScript dependency audit fails on an unpatched build/test-tool advisory. Production-only manifest audit passes; this does not clear the full finding. See [release-blocking dependency findings](docs/security/liveness-review.md).
+
 - Locally generated Ed25519 identity and separate device key; no email/phone/account server.
 - Passphrase-encrypted SQLite vault using Argon2id + XChaCha20-Poly1305 from RustCrypto; keys stay in Rust.
 - Signed 30-day local username claims, renewal, stable identity IDs, editable private name history.
@@ -53,7 +57,7 @@ npm.cmd test
 npm.cmd audit
 ```
 
-See [discovery cache validation](docs/architecture/discovery-cache-validation.md) for the latest executed checks and [manual discovery validation](docs/architecture/discovery-validation.md) for the preceding checkpoint. The original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
+See [connection validation](docs/architecture/liveness-validation.md) for the latest checks and current dependency-audit failures, and [discovery cache validation](docs/architecture/discovery-cache-validation.md) for the preceding checkpoint. The original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
 
 For the experimental networking slice, read [protocol decisions](docs/architecture/network-slice.md) and [network validation](docs/architecture/network-validation.md). Run a real loopback-only demonstration with ephemeral identities:
 

@@ -1,4 +1,6 @@
 //! Experimental native direct transport. No listener is started by the desktop app.
+mod policy;
+pub use policy::ConnectionPolicy;
 use quinn::{
     crypto::rustls::{QuicClientConfig, QuicServerConfig},
     Endpoint,
@@ -59,6 +61,7 @@ impl Credentials {
 pub struct DirectEndpoint {
     endpoint: Endpoint,
     peer: VerifiedPeer,
+    handshake_timeout: Duration,
 }
 
 pub struct PeerConnection {
@@ -66,6 +69,7 @@ pub struct PeerConnection {
     peer: VerifiedPeer,
     scheduler: Scheduler,
     receiver: Receiver,
+    expiry_guard: tokio::task::JoinHandle<()>,
 }
 
 pub struct Received {
@@ -76,6 +80,7 @@ pub struct Received {
 
 impl Drop for PeerConnection {
     fn drop(&mut self) {
+        self.expiry_guard.abort();
         self.connection.close(0u8.into(), b"local shutdown");
     }
 }
@@ -101,11 +106,28 @@ impl DirectEndpoint {
         credentials: &Credentials,
         peer: VerifiedPeer,
     ) -> Result<Self, Error> {
+        Self::bind_with_policy(
+            address,
+            mode,
+            credentials,
+            peer,
+            ConnectionPolicy::default(),
+        )
+    }
+
+    pub fn bind_with_policy(
+        address: SocketAddr,
+        mode: RoutingMode,
+        credentials: &Credentials,
+        peer: VerifiedPeer,
+        policy: ConnectionPolicy,
+    ) -> Result<Self, Error> {
         if !matches!(mode, RoutingMode::Direct(_)) {
             return Err(Error(
                 "privacy routing unavailable; direct mode requires explicit consent",
             ));
         }
+        policy.validate()?;
         fresh(&peer)?;
         let mut roots = rustls::RootCertStore::empty();
         roots
@@ -148,8 +170,10 @@ impl DirectEndpoint {
             .receive_window(((4 * FRAME_BYTES) as u32).into())
             .send_window((4 * FRAME_BYTES) as u64)
             .datagram_receive_buffer_size(None)
+            .keep_alive_interval(policy.keep_alive_interval)
             .max_idle_timeout(Some(
-                Duration::from_secs(30)
+                policy
+                    .idle_timeout
                     .try_into()
                     .map_err(|_| Error("idle timeout"))?,
             ));
@@ -165,7 +189,11 @@ impl DirectEndpoint {
         client.transport_config(transport);
         let mut endpoint = Endpoint::server(server, address).map_err(|_| Error("socket bind"))?;
         endpoint.set_default_client_config(client);
-        Ok(Self { endpoint, peer })
+        Ok(Self {
+            endpoint,
+            peer,
+            handshake_timeout: policy.handshake_timeout,
+        })
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr, Error> {
@@ -180,7 +208,7 @@ impl DirectEndpoint {
             .endpoint
             .connect(address, "tripath.invalid")
             .map_err(|_| Error("connection start"))?;
-        let connection = timeout(OPERATION_TIMEOUT, connecting)
+        let connection = timeout(self.handshake_timeout, connecting)
             .await
             .map_err(|_| Error("handshake timeout"))?
             .map_err(|_| Error("authenticated handshake"))?;
@@ -189,7 +217,7 @@ impl DirectEndpoint {
 
     pub async fn accept(&self) -> Result<PeerConnection, Error> {
         fresh(&self.peer)?;
-        let connection = timeout(OPERATION_TIMEOUT, async {
+        let connection = timeout(self.handshake_timeout, async {
             let incoming = self
                 .endpoint
                 .accept()
@@ -216,11 +244,31 @@ impl DirectEndpoint {
             connection.close(1u8.into(), b"peer authentication failed");
             return Err(Error("certificate pin mismatch or expiry"));
         }
+        // Incoming keepalive can also keep a connection alive, so this guard
+        // applies even if our local keepalive setting is disabled.
+        let remaining = self.peer.expires_at().saturating_sub(unix_now()?);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(remaining);
+        let guarded = connection.clone();
+        let peer = self.peer.clone();
+        let expiry_guard = tokio::spawn(async move {
+            loop {
+                if fresh(&peer).is_err() || tokio::time::Instant::now() >= deadline {
+                    guarded.close(1u8.into(), b"peer authorization expired");
+                    return;
+                }
+                let next = (tokio::time::Instant::now() + Duration::from_secs(1)).min(deadline);
+                tokio::select! {
+                    _ = guarded.closed() => return,
+                    _ = tokio::time::sleep_until(next) => {},
+                }
+            }
+        });
         Ok(PeerConnection {
             connection,
             peer: self.peer.clone(),
             scheduler: Scheduler::default(),
             receiver: Receiver::default(),
+            expiry_guard,
         })
     }
 
@@ -322,6 +370,24 @@ mod tests {
         PeerConnection,
         PeerConnection,
     ) {
+        pair_with_policy(
+            ConnectionPolicy::default(),
+            ConnectionPolicy::default(),
+            None,
+        )
+        .await
+    }
+
+    async fn pair_with_policy(
+        local: ConnectionPolicy,
+        remote: ConnectionPolicy,
+        peer_lifetime: Option<u64>,
+    ) -> (
+        DirectEndpoint,
+        DirectEndpoint,
+        PeerConnection,
+        PeerConnection,
+    ) {
         let alice = LocalIdentity::generate();
         let bob = LocalIdentity::generate();
         let atls = Credentials::generate().unwrap();
@@ -335,13 +401,33 @@ mod tests {
             .verify(&alice.id(), now)
             .unwrap();
         let bv = bob
-            .advertise(btls.certificate(), b"opaque", now)
+            .advertise(
+                btls.certificate(),
+                b"opaque",
+                peer_lifetime.map_or(now, |seconds| {
+                    now - tripath_identity::PEER_ADVERTISEMENT_TTL + seconds
+                }),
+            )
             .unwrap()
             .verify(&bob.id(), now)
             .unwrap();
         let mode = || RoutingMode::Direct(DirectConsent::acknowledge_peer_ip_exposure());
-        let a = DirectEndpoint::bind("127.0.0.1:0".parse().unwrap(), mode(), &atls, bv).unwrap();
-        let b = DirectEndpoint::bind("127.0.0.1:0".parse().unwrap(), mode(), &btls, av).unwrap();
+        let a = DirectEndpoint::bind_with_policy(
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &atls,
+            bv,
+            local,
+        )
+        .unwrap();
+        let b = DirectEndpoint::bind_with_policy(
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &btls,
+            av,
+            remote,
+        )
+        .unwrap();
         let (outbound, inbound) = tokio::join!(a.connect(b.local_addr().unwrap()), b.accept());
         (a, b, outbound.unwrap(), inbound.unwrap())
     }
@@ -386,5 +472,130 @@ mod tests {
         drop(stream);
         a.close();
         b.close();
+    }
+
+    #[test]
+    fn invalid_connection_policies_refuse_before_socket_runtime() {
+        let default = ConnectionPolicy::default();
+        assert!(default.keep_alive_interval.is_none());
+        let identity = LocalIdentity::generate();
+        let credentials = Credentials::generate().unwrap();
+        let now = unix_now().unwrap();
+        let peer = identity
+            .advertise(credentials.certificate(), b"opaque", now)
+            .unwrap()
+            .verify(&identity.id(), now)
+            .unwrap();
+        for invalid in [
+            ConnectionPolicy {
+                handshake_timeout: Duration::ZERO,
+                ..default
+            },
+            ConnectionPolicy {
+                handshake_timeout: Duration::from_secs(61),
+                ..default
+            },
+            ConnectionPolicy {
+                idle_timeout: Duration::ZERO,
+                ..default
+            },
+            ConnectionPolicy {
+                idle_timeout: Duration::MAX,
+                ..default
+            },
+            ConnectionPolicy {
+                keep_alive_interval: Some(Duration::ZERO),
+                ..default
+            },
+            ConnectionPolicy {
+                keep_alive_interval: Some(default.idle_timeout),
+                ..default
+            },
+        ] {
+            assert!(DirectEndpoint::bind_with_policy(
+                "127.0.0.1:0".parse().unwrap(),
+                RoutingMode::Direct(DirectConsent::acknowledge_peer_ip_exposure()),
+                &credentials,
+                peer.clone(),
+                invalid
+            )
+            .is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn optional_keepalive_preserves_idle_link_without_application_messages() {
+        let policy = ConnectionPolicy {
+            idle_timeout: Duration::from_secs(2),
+            keep_alive_interval: Some(Duration::from_millis(250)),
+            ..ConnectionPolicy::default()
+        };
+        let remote = ConnectionPolicy {
+            keep_alive_interval: None,
+            ..policy
+        };
+        let (_a, _b, mut outbound, mut inbound) = pair_with_policy(policy, remote, None).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(!outbound.is_closed());
+        assert!(!inbound.is_closed());
+        assert!(timeout(Duration::from_millis(100), inbound.receive())
+            .await
+            .is_err());
+        outbound
+            .send_ciphertext(b"opaque ciphertext after idle")
+            .await
+            .unwrap();
+        assert_eq!(
+            inbound.receive().await.unwrap().ciphertext,
+            b"opaque ciphertext after idle"
+        );
+        let guard = outbound.expiry_guard.abort_handle();
+        drop(outbound);
+        timeout(Duration::from_secs(2), async {
+            while !guard.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        timeout(Duration::from_secs(2), inbound.connection.closed())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn finite_idle_timeout_closes_silent_peers_without_keepalive() {
+        let policy = ConnectionPolicy {
+            idle_timeout: Duration::from_secs(1),
+            ..ConnectionPolicy::default()
+        };
+        let (_a, _b, outbound, inbound) = pair_with_policy(policy, policy, None).await;
+        timeout(Duration::from_secs(5), outbound.connection.closed())
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(5), inbound.connection.closed())
+            .await
+            .unwrap();
+        assert!(outbound.is_closed());
+        assert!(inbound.is_closed());
+    }
+
+    #[tokio::test]
+    async fn keepalive_cannot_extend_signed_peer_authorization() {
+        let policy = ConnectionPolicy {
+            idle_timeout: Duration::from_secs(20),
+            keep_alive_interval: Some(Duration::from_millis(250)),
+            ..ConnectionPolicy::default()
+        };
+        let (_a, _b, outbound, mut inbound) = pair_with_policy(policy, policy, Some(3)).await;
+        let reason = timeout(Duration::from_secs(6), outbound.connection.closed())
+            .await
+            .unwrap();
+        assert!(matches!(reason, quinn::ConnectionError::LocallyClosed));
+        assert!(timeout(Duration::from_secs(2), inbound.receive())
+            .await
+            .unwrap()
+            .is_err());
+        assert!(outbound.peer.expires_at() <= unix_now().unwrap());
     }
 }

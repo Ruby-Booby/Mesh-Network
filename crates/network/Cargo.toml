@@ -12,6 +12,7 @@ tripath-transport = { path = "../transport" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 thiserror.workspace = true
 zeroize.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
