@@ -38,6 +38,18 @@ pub enum RoutingMode {
     Privacy,
     Direct(DirectConsent),
 }
+impl RoutingMode {
+    /// Fail before allocating networking resources if no implementation exists
+    /// for the requested mode. Never fall back from Privacy to Direct.
+    pub fn ensure_available(&self) -> Result<(), Error> {
+        if !matches!(self, Self::Direct(_)) {
+            return Err(Error(
+                "privacy routing unavailable; direct mode requires explicit consent",
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Ephemeral certificate key. Never written to disk or exposed through the API.
 pub struct Credentials {
@@ -127,11 +139,7 @@ impl DirectEndpoint {
         peer: VerifiedPeer,
         policy: ConnectionPolicy,
     ) -> Result<Self, Error> {
-        if !matches!(mode, RoutingMode::Direct(_)) {
-            return Err(Error(
-                "privacy routing unavailable; direct mode requires explicit consent",
-            ));
-        }
+        mode.ensure_available()?;
         policy.validate()?;
         fresh(&peer)?;
         let mut roots = rustls::RootCertStore::empty();

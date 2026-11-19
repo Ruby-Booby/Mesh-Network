@@ -1,12 +1,14 @@
 //! Experimental shared orchestration, not an agent daemon or desktop listener.
 //! All traffic uses PeerConnection's existing authenticated A/B/C transport.
 mod dial;
+mod dial_controller;
 mod dial_policy;
 mod discovery_cache;
 #[cfg(test)]
 mod tests;
 mod worker;
 pub use dial::{connect_plan, connect_plan_with_policy, DialedPeer};
+pub use dial_controller::{DialController, DialLimits, DialUsage};
 pub use dial_policy::DialPolicy;
 pub use discovery_cache::DiscoveryCache;
 use std::{collections::VecDeque, path::Path, time::Duration};
@@ -53,6 +55,14 @@ pub enum Error {
     DialPolicy,
     #[error("approved dial time budget exhausted")]
     DialDeadline,
+    #[error("invalid local dial controller limits")]
+    DialLimits,
+    #[error("local outbound connection capacity reached; retry later")]
+    DialCapacity,
+    #[error("local outbound attempt budget exhausted; retry after the configured window")]
+    DialRateLimited,
+    #[error("local dial controller has stopped")]
+    DialStopped,
     #[error(transparent)]
     Discovery(#[from] tripath_discovery::Error),
     #[error(transparent)]

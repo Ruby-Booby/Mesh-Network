@@ -22,6 +22,8 @@ Native-library callers may separately authorize bounded retries of approved dest
 
 Local native connection permissions now revoke when their issuing directory/cache blocks a peer or replaces its record, or when the cache locks, drops or cancels a polled operation. Affected dials stop and links close cooperatively. This does not delete committed messages or recall content already sent. Independent processes and desktop contact controls are not automatically synchronized. The cancellation mechanism adds no remote deletion or developer access.
 
+The native outbound controller retains bounded in-memory attempt timestamps and aggregate usage counts to enforce locally configured connection and rate limits. This accounting contains no peer identifiers, IP addresses, credentials or message content and is not transmitted to a developer archive. It is separate from the existing encrypted peer-location cache, which does contain address associations. Controller shutdown closes managed connections without deleting stored messages. No desktop control or remote configuration API is implemented for this controller.
+
 ## Required future disclosures before enabling networking
 
 Ordinary groups may permit the network developer to receive and decrypt eligible text. Default-ON access is allowed only under a current legally reviewed jurisdiction policy and satisfied consent conditions. Unknown, unreliable, unsupported or expired policies and missing consent mean access OFF. Access is distinct from saving: actual archiving requires active enrolled Developer Mode and manually enabled Collection Mode, effective group authorization and applicable consent/policy requirements.

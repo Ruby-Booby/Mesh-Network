@@ -2,7 +2,7 @@
 
 Date: 2026-11-17. First-party incremental review; not an independent assessment or final system audit.
 
-Follow-up: L03 is addressed for issued native plans/links in the [local revocation review](local-revocation-review.md). The original findings below remain historical; GUI integration and cross-process policy remain incomplete. The dependency findings remain unresolved.
+Follow-up: L03 is addressed for issued native plans/links in the [local revocation review](local-revocation-review.md). L01 is narrowed by [shared local outbound budgets](dial-budget-review.md). On November 19 the npm audit passes after upstream withdrawal of the picomatch advisory; the Rust warnings remain. The original findings and failed audit results below remain historical; GUI integration and cross-process policy remain incomplete.
 
 The audit inspected transport authentication/framing, endpoint ownership, approved dialing, directory/cache approval boundaries, the coordinator's fresh-key recovery and dependency behavior. Defaults previously ended idle connections after 30 seconds with no keepalive or repeated dial rounds. Adding repeated activity must preserve authorization expiry, consent, local resource bounds and the prohibition on restoring live MLS state.
 

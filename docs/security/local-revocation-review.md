@@ -2,6 +2,8 @@
 
 Date: 2026-11-18. First-party incremental review, not independent assessment or a final system audit. Implementation began November 17; the validation report includes the interrupted run and completed rerun.
 
+November 19 follow-up: [outbound resource controls](dial-budget-review.md) address the aggregate dial-budget portion of R06. The current npm audit passes following upstream advisory withdrawal. Findings/results below preserve this earlier checkpoint; other limitations and Rust warnings remain.
+
 ## Audit and changes
 
 Reviewed the current signed-location directory, encrypted cache staging, blocking-worker ownership, approved dialer, QUIC lifecycle and coordinator transfer before editing. Existing D03/DC04/L03 findings described issued plans surviving changes to their local authorization. No working automatic revocation mechanism existed in those paths. Existing signatures, exact destination approval, Privacy-mode refusal, mutual TLS, MLS, A/B/C framing, encrypted storage and replay checks are retained.

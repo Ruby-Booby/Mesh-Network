@@ -2,6 +2,8 @@
 
 Validation concluded: 2026-11-18 client date. Windows x86_64 MSVC. Existing native libraries only; no desktop network integration or consumer release.
 
+November 19 follow-up: the [dial-budget report](dial-budget-validation.md) contains current test and advisory status. Upstream withdrawal of the picomatch advisory changes the current npm result to zero findings; the earlier failed audit below is retained as historical evidence.
+
 ## Implemented behavior
 
 Plans now observe process-local entry and owner permissions. Block, forget, replacement and expiry cleanup invalidate affected plans; cache lock/drop and detected storage failures invalidate that owner's plans. Dials refuse revoked plans before socket creation, stop during handshake/backoff and attach an owned cancellation watcher to successful connections. The watcher remains with a connection transferred into the messaging coordinator. Reopening cannot revive old handles. Harmless cache commits retain unchanged permissions; rejected staged edits cannot revoke them.

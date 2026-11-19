@@ -2,7 +2,7 @@
 
 DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
 
-Updated November 17, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
+Updated November 19, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
 
 ## Present software and control
 
@@ -35,6 +35,8 @@ The November 16 native discovery increments add manually shared signed records a
 The November 17 connection increment permits locally authorized retry rounds through already approved addresses and optional QUIC keepalive. The defaults remain one pass and keepalive OFF. Keepalive processes/sends network control metadata, consumes resources and can expose ongoing connectivity; it stores no content or archive. Runtime-owned guards close links when signed peer bindings expire. There is no installed background service or delegated retry device. Hosts still need authorization and fresh messaging keys for conversation recovery. The desktop does not yet expose these native-library controls.
 
 The subsequent local revocation increment links dialed connections to their issuing native directory/cache. Blocking, forgetting or replacing that peer's record revokes affected permissions; locking/dropping the cache or cancelling its polled worker operation revokes its issued permissions. This stops retries and closes associated connections cooperatively, without deleting committed messages or recalling data already sent. Independent processes/caches do not share an instantaneous revocation channel. Detected database tampering revokes on the next authenticated access. These controls add no collection, data recipient, remote administrative command or destructive deletion path, and are not integrated into desktop contacts yet.
+
+The native outbound controller now permits trusted local callers to configure shared dial/connection reservations and an attempt-rate window. Default helpers share a local process pool. Accounting retains bounded monotonic timestamps and aggregate counts in memory, without peer identifiers, addresses or message content; no archive or external reporting exists. Local shutdown stops managed dials and closes associated links without deleting committed messages. These controls do not bound independent processes, raw inbound traffic, bandwidth or battery and are not connected to desktop settings yet.
 
 ## Intended model requiring future implementation and review
 

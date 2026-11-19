@@ -1,6 +1,6 @@
 # Local connection authorization revocation
 
-Updated: 2026-11-17. Implemented hardening of existing native libraries. The outstanding build-tool advisory remains unresolved; no public or agent-facing service is added.
+Updated: 2026-11-19. Implemented hardening of existing native libraries; no public or agent-facing service is added. The earlier build-tool advisory was withdrawn upstream; see [current validation](../architecture/dial-budget-validation.md). Other release gates remain open.
 
 ## Audit and design
 

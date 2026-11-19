@@ -1,5 +1,5 @@
 //! Address candidates never bypass TLS, explicit Direct mode or A/B/C framing.
-use crate::{DialPolicy, Error, Result};
+use crate::{dial_controller, DialController, DialPolicy, Error, Result};
 use std::net::SocketAddr;
 use tripath_discovery::DialPlan;
 use tripath_transport::{unix_now, Credentials, DirectEndpoint, PeerConnection, RoutingMode};
@@ -68,24 +68,40 @@ pub async fn connect_plan_with_policy(
     credentials: &Credentials,
     policy: DialPolicy,
 ) -> Result<DialedPeer> {
+    dial_controller::default_controller()
+        .connect_plan(plan, local_address, mode, credentials, policy)
+        .await
+}
+
+pub(crate) async fn connect_controlled(
+    controller: &DialController,
+    plan: DialPlan,
+    local_address: SocketAddr,
+    mode: RoutingMode,
+    credentials: &Credentials,
+    policy: DialPolicy,
+) -> Result<DialedPeer> {
     policy.validate()?;
+    check_plan(&plan)?;
+    mode.ensure_available()?;
     let authorization = plan.authorization();
-    if authorization.is_revoked() {
-        return Err(tripath_discovery::Error::Revoked.into());
-    }
+    let (_dial_reservation, connection_reservation) = controller.reserve()?;
     tokio::select! {
         biased;
+        _ = dial_controller::stopped(controller.subscribe()) => Err(Error::DialStopped),
         _ = authorization.revoked() => Err(tripath_discovery::Error::Revoked.into()),
-        result = dial_authorized(&plan, local_address, mode, credentials, policy) => result,
+        result = dial_authorized(controller, &plan, local_address, mode, credentials, policy, connection_reservation) => result,
     }
 }
 
 async fn dial_authorized(
+    controller: &DialController,
     plan: &DialPlan,
     local_address: SocketAddr,
     mode: RoutingMode,
     credentials: &Credentials,
     policy: DialPolicy,
+    connection_reservation: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<DialedPeer> {
     check_plan(plan)?;
     // DirectEndpoint refuses Privacy mode before any socket is created.
@@ -110,6 +126,7 @@ async fn dial_authorized(
             }
             check_plan(plan)?;
             let endpoint = guard.0.as_ref().ok_or(Error::Disconnected)?;
+            controller.consume_attempt()?;
             attempts += 1;
             if let Ok(connection) = tokio::time::timeout_at(deadline, endpoint.connect(*address))
                 .await
@@ -124,8 +141,13 @@ async fn dial_authorized(
                     return Err(error);
                 }
                 let authorization = plan.authorization();
+                let stopped = controller.subscribe();
                 let connection = connection.bind_local_authorization(async move {
-                    authorization.revoked().await;
+                    let _reservation = connection_reservation;
+                    tokio::select! {
+                        _ = authorization.revoked() => {},
+                        _ = dial_controller::stopped(stopped) => {},
+                    }
                 })?;
                 return Ok(DialedPeer {
                     endpoint: guard.0.take().ok_or(Error::Disconnected)?,
@@ -268,8 +290,20 @@ mod tests {
             .plan(DialApproval::approve_exact(&b.id(), &addresses).unwrap())
             .await
             .unwrap();
+        let controller = DialController::new(crate::DialLimits {
+            concurrent_dials: 1,
+            connections: 1,
+            ..crate::DialLimits::default()
+        })
+        .unwrap();
         let (dialed, rejected, accepted) = tokio::join!(
-            connect_plan(approved, "127.0.0.1:0".parse().unwrap(), mode(), &ac),
+            controller.connect_plan(
+                approved,
+                "127.0.0.1:0".parse().unwrap(),
+                mode(),
+                &ac,
+                DialPolicy::default()
+            ),
             bad.accept(),
             good.accept(),
         );
@@ -309,6 +343,9 @@ mod tests {
             ),
         );
         let (mut a, mut b) = (a.unwrap(), b.unwrap());
+        assert_eq!(controller.usage().unwrap().dial_calls, 0);
+        assert_eq!(controller.usage().unwrap().reserved_connections, 1);
+        assert_eq!(controller.usage().unwrap().attempts_in_window, 2); // Includes rejected TLS pin.
         let id = a
             .queue_text("discovered, pinned and encrypted")
             .await
@@ -324,6 +361,22 @@ mod tests {
         a.queue_text("retain locally after authorization revocation")
             .await
             .unwrap();
+        let extra = cache
+            .plan(DialApproval::approve_exact(&blocked_identity, &addresses).unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(
+            controller
+                .connect_plan(
+                    extra,
+                    "127.0.0.1:0".parse().unwrap(),
+                    mode(),
+                    &ac,
+                    DialPolicy::default()
+                )
+                .await,
+            Err(Error::DialCapacity)
+        ));
         cache.block(&blocked_identity).await.unwrap();
         assert!(tokio::time::timeout(Duration::from_secs(3), a.receive())
             .await
@@ -335,6 +388,13 @@ mod tests {
             .is_err());
         assert_eq!(a.queued().await.unwrap().len(), 1);
         assert_eq!(b.history().await.unwrap().len(), 1);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while controller.usage().unwrap().reserved_connections != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[test]
