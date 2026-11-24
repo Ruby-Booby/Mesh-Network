@@ -1,0 +1,115 @@
+TRI-PATH — POSSIBLE FUTURE
+Recorded: 2026-11-24
+
+DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
+
+Proposal: minimize identifiers in authorized developer group-text collection.
+Status: discussion only; not implemented, legally approved, or a change to the
+current collection specification. No application behavior changes with this note.
+
+OWNER'S IDEA
+
+Explore allowing the developer to read eligible ordinary-group text without
+receiving or retaining identifiers revealing who sent it. The owner asked whether
+this would reduce legal risk, including for groups with developer access enabled
+by default. Evaluate both what reaches the developer device and what is archived;
+hiding names in the interface alone does not satisfy this proposal.
+
+PRELIMINARY ASSESSMENT
+
+[Likely] Collecting less identifying information could reduce privacy risk and
+the impact of an archive breach compared with retaining identified conversations.
+This is a risk-reduction inference, not a conclusion that the collection is lawful.
+
+[Certain] Removing sender labels is not sufficient to establish anonymity. Text
+can identify the author or someone else through names, contact details, personal
+events, quotations, or context. Group associations, precise times, message order,
+and stable replacement identifiers can also enable linking. Hashing a sender ID
+does not establish anonymity. ICO guidance requires assessment of practical
+identifiability, including indirect identification, rather than just removal of
+obvious identifiers [1]. Its free-text guidance specifically addresses residual
+reidentification and testing [2]. Neither guidance approves this implementation.
+
+[Certain] The GDPR distinguishes identifiable information from genuinely anonymous
+information and requires data minimization where it applies (Recital 26 and
+Articles 4, 5 and 25) [3]. It does not follow that all obligations disappear merely
+because the saved archive omits names. Counsel must assess the original receipt,
+processing, disclosure, purpose, lawful basis and applicable consent requirements.
+
+[Certain] New York's electronic-communication interception/access definition
+addresses acquiring, receiving and collecting communications, with consent and
+other statutory qualifications; it does not depend on attaching a sender name
+to the saved content [4]. This provision alone cannot establish Tri-Path's legal
+position across New York, other US jurisdictions, federal law or other countries.
+
+ENGINEERING QUESTIONS FOR A FUTURE DESIGN
+
+- Prefer minimizing unnecessary information before it reaches the Developer
+  Edition. Stripping it after receipt still means the developer device received
+  it. Audit memory, transport metadata, logs, diagnostics, exports and backups,
+  not just database columns or the visible screen.
+- Do not promise "no identifiers in any way" while forwarding arbitrary raw
+  human text. Redaction can miss identifying context. Investigate whether a
+  purpose-limited, redacted or aggregate feed would meet the actual need better
+  than verbatim conversations. Do not label such a feed anonymous without evidence.
+- Resolve the conflict with the current proposed archive's minimal sender/group
+  associations and consent-policy references. Group authentication, authorization,
+  revocation and epoch isolation must remain effective. A collector admitted to
+  the original encrypted group may learn membership/sender information; deleting
+  a display field does not remove that protocol access. A different authorized
+  export design would need separate protocol and security review, not custom crypto.
+- Determine which minimal consent/accountability records are necessary, where
+  they reside and how they are separated from content. Do not claim that retaining
+  a mapping elsewhere on the developer device makes its archive anonymous.
+- Design applicable access/deletion/withdrawal procedures without using
+  anonymization as a pretext to avoid rights. Removing associations may make
+  subject-specific retrieval or deletion harder; obtain counsel's guidance.
+- Define a specific collection purpose, short retention, archive quotas, local
+  authentication, encryption and authenticated export before implementation.
+  Test disclosure through content, timestamps, group context and diagnostics, as
+  well as malicious attempts to bypass redaction or authorization.
+
+EXISTING CONSTRAINTS REMAIN IN FORCE
+
+[Certain] Developer collection is not currently implemented, and the repository
+has no attorney-approved jurisdiction policy (docs/architecture/editions.md).
+
+Developer ACCESS may default ON only under a current legally reviewed policy and
+satisfied applicable consent conditions. Unknown, expired, unsupported or
+unreviewed policy, or missing required consent, means OFF. Minimizing identifiers
+does not relax this rule. Actual COLLECTION remains manually enabled and OFF by
+default, separate from access permission.
+
+Any future collection must remain limited to authorized ordinary-group text
+received live on the enrolled laptop while all required controls permit it.
+Exclude DMs, private groups, Global, Discovery, attachments and relay transit.
+Preserve no backfill, no offline delegation, no collection-specific offline queue,
+scope validation, withdrawal/rekeying, Normal/Developer build separation and no
+universal decryption key. Ordinary communication must remain independent of the
+developer. This proposal does not authorize training, resale or any new use.
+
+DECISION NEEDED BEFORE IMPLEMENTATION
+
+Define why the text is needed and whether redacted/aggregate data is sufficient;
+review the actual proposed data flow with qualified technology/privacy counsel;
+complete an independent security and reidentification assessment; update accurate
+disclosures and reviewed jurisdiction policies before any activation. No statement
+here guarantees anonymity, compliance, immunity from lawsuits or attorney approval.
+
+PRIMARY REFERENCES — checked 2026-11-24
+
+[1] UK Information Commissioner's Office, How do we ensure anonymisation is effective?
+https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/data-sharing/anonymisation/how-do-we-ensure-anonymisation-is-effective/
+The page flags its guidance as under review following the Data (Use and Access)
+Act. Recheck the applicable guidance with counsel before relying on it for release.
+
+[2] UK Information Commissioner's Office, Previously asked questions,
+Effective anonymisation / free text.
+https://ico.org.uk/for-organisations/advice-and-services/innovation-advice/previously-asked-questions/
+
+[3] EU General Data Protection Regulation, Recital 26 and Articles 4, 5 and 25.
+https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32016R0679
+
+[4] New York Penal Law, section 250.00(6), read with section 250.05.
+https://www.nysenate.gov/legislation/laws/PEN/250.00
+https://www.nysenate.gov/legislation/laws/PEN/250.05
