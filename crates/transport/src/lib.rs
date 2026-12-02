@@ -1,5 +1,7 @@
 //! Experimental native direct transport. No listener is started by the desktop app.
+mod inbound;
 mod policy;
+pub use inbound::{InboundController, InboundLimits, InboundUsage};
 pub use policy::ConnectionPolicy;
 use quinn::{
     crypto::rustls::{QuicClientConfig, QuicServerConfig},
@@ -75,6 +77,7 @@ pub struct DirectEndpoint {
     endpoint: Endpoint,
     peer: VerifiedPeer,
     handshake_timeout: Duration,
+    inbound: Arc<InboundController>,
 }
 
 pub struct PeerConnection {
@@ -84,6 +87,7 @@ pub struct PeerConnection {
     receiver: Receiver,
     expiry_guard: tokio::task::JoinHandle<()>,
     authorization_guard: Option<tokio::task::JoinHandle<()>>,
+    inbound_guard: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub struct Received {
@@ -94,6 +98,9 @@ pub struct Received {
 
 impl Drop for PeerConnection {
     fn drop(&mut self) {
+        if let Some(guard) = &self.inbound_guard {
+            guard.abort();
+        }
         if let Some(guard) = &self.authorization_guard {
             guard.abort();
         }
@@ -139,8 +146,29 @@ impl DirectEndpoint {
         peer: VerifiedPeer,
         policy: ConnectionPolicy,
     ) -> Result<Self, Error> {
+        Self::bind_with_inbound(
+            address,
+            mode,
+            credentials,
+            peer,
+            policy,
+            inbound::default_controller(),
+        )
+    }
+
+    /// Share this controller across listeners owned by the same trusted host.
+    /// The endpoint retains it; use shutdown to stop all of its incoming links.
+    pub fn bind_with_inbound(
+        address: SocketAddr,
+        mode: RoutingMode,
+        credentials: &Credentials,
+        peer: VerifiedPeer,
+        policy: ConnectionPolicy,
+        inbound: Arc<InboundController>,
+    ) -> Result<Self, Error> {
         mode.ensure_available()?;
         policy.validate()?;
+        inbound.ensure_running()?;
         fresh(&peer)?;
         let mut roots = rustls::RootCertStore::empty();
         roots
@@ -195,7 +223,10 @@ impl DirectEndpoint {
             QuicServerConfig::try_from(server_tls).map_err(|_| Error("QUIC server TLS"))?,
         ));
         server.transport_config(transport.clone());
-        server.max_incoming(8);
+        server
+            .max_incoming(8)
+            .incoming_buffer_size(64 * 1024)
+            .incoming_buffer_size_total(512 * 1024);
         let mut client = quinn::ClientConfig::new(Arc::new(
             QuicClientConfig::try_from(client_tls).map_err(|_| Error("QUIC client TLS"))?,
         ));
@@ -206,6 +237,7 @@ impl DirectEndpoint {
             endpoint,
             peer,
             handshake_timeout: policy.handshake_timeout,
+            inbound,
         })
     }
 
@@ -230,17 +262,49 @@ impl DirectEndpoint {
 
     pub async fn accept(&self) -> Result<PeerConnection, Error> {
         fresh(&self.peer)?;
-        let connection = timeout(self.handshake_timeout, async {
-            let incoming = self
-                .endpoint
-                .accept()
-                .await
-                .ok_or(Error("endpoint closed"))?;
-            incoming.await.map_err(|_| Error("authenticated handshake"))
-        })
-        .await
-        .map_err(|_| Error("handshake timeout"))??;
-        self.authenticate(connection)
+        self.inbound.ensure_running()?;
+        // One deadline includes waiting, Retry, and TLS; arrivals cannot renew it.
+        tokio::select! {
+            biased;
+            _ = inbound::stopped(self.inbound.subscribe()) => Err(Error("inbound controller stopped")),
+            result = timeout(self.handshake_timeout, async {
+                loop {
+                    let incoming = self.endpoint.accept().await.ok_or(Error("endpoint closed"))?;
+                    if let Err(error) = self.inbound.consume_request() {
+                        reject_incoming(incoming);
+                        return Err(error);
+                    }
+                    if !incoming.remote_address_validated() {
+                        if let Err(error) = incoming.retry() {
+                            error.into_incoming().ignore();
+                            return Err(Error("address validation retry"));
+                        }
+                        continue;
+                    }
+                    let (handshake, reservation) = match self.inbound.reserve() {
+                        Ok(permits) => permits,
+                        Err(error) => {
+                            reject_incoming(incoming);
+                            return Err(error);
+                        }
+                    };
+                    let connection = incoming.await.map_err(|_| Error("authenticated handshake"))?;
+                    let mut connection = self.authenticate(connection)?;
+                    self.inbound.ensure_running()?;
+                    let stopped = self.inbound.subscribe();
+                    connection.inbound_guard = Some(lifetime_guard(
+                        connection.connection.clone(),
+                        async move {
+                            let _reservation = reservation;
+                            inbound::stopped(stopped).await;
+                        },
+                        b"inbound controller stopped",
+                    ));
+                    drop(handshake);
+                    return Ok(connection);
+                }
+            }) => result.map_err(|_| Error("handshake timeout"))?,
+        }
     }
 
     fn authenticate(&self, connection: quinn::Connection) -> Result<PeerConnection, Error> {
@@ -283,6 +347,7 @@ impl DirectEndpoint {
             receiver: Receiver::default(),
             expiry_guard,
             authorization_guard: None,
+            inbound_guard: None,
         })
     }
 
@@ -302,21 +367,11 @@ impl PeerConnection {
         if self.authorization_guard.is_some() {
             return Err(Error("local authorization already bound"));
         }
-        struct CloseOnDrop(quinn::Connection);
-        impl Drop for CloseOnDrop {
-            fn drop(&mut self) {
-                self.0.close(1u8.into(), b"local authorization revoked");
-            }
-        }
-        let guard = CloseOnDrop(self.connection.clone());
-        self.authorization_guard = Some(tokio::spawn(async move {
-            tokio::select! {
-                biased;
-                _ = revoked => {},
-                _ = guard.0.closed() => {},
-            }
-            drop(guard);
-        }));
+        self.authorization_guard = Some(lifetime_guard(
+            self.connection.clone(),
+            revoked,
+            b"local authorization revoked",
+        ));
         Ok(self)
     }
 
@@ -398,6 +453,40 @@ impl PeerConnection {
 
     pub fn close(&self) {
         self.connection.close(0u8.into(), b"local shutdown");
+    }
+}
+
+// The close guard also runs when the watcher is aborted or panics. Resource
+// permits captured by `revoked` are released even if the task was never polled.
+fn lifetime_guard(
+    connection: quinn::Connection,
+    revoked: impl Future<Output = ()> + Send + 'static,
+    reason: &'static [u8],
+) -> tokio::task::JoinHandle<()> {
+    struct CloseOnDrop(quinn::Connection, &'static [u8]);
+    impl Drop for CloseOnDrop {
+        fn drop(&mut self) {
+            self.0.close(1u8.into(), self.1);
+        }
+    }
+    let guard = CloseOnDrop(connection, reason);
+    tokio::spawn(async move {
+        tokio::select! {
+            biased;
+            _ = revoked => {},
+            _ = guard.0.closed() => {},
+        }
+        drop(guard);
+    })
+}
+
+// Avoid replying to unvalidated sources under overload. Validated clients get
+// a standard refusal so compliant clients stop retransmitting abandoned Initials.
+fn reject_incoming(incoming: quinn::Incoming) {
+    if incoming.remote_address_validated() {
+        incoming.refuse();
+    } else {
+        incoming.ignore();
     }
 }
 

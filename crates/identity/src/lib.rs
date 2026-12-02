@@ -1,5 +1,5 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use rand::rngs::OsRng;
+use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -74,10 +74,15 @@ impl Default for LocalIdentity {
 }
 impl LocalIdentity {
     pub fn generate() -> Self {
-        Self {
-            seed: SigningKey::generate(&mut OsRng).to_bytes(),
-            device_seed: SigningKey::generate(&mut OsRng).to_bytes(),
-        }
+        // Ed25519 accepts a uniformly random 32-byte seed. Preserve the existing
+        // serialized format and OS randomness source across dalek API versions.
+        let mut identity = Self {
+            seed: [0; 32],
+            device_seed: [0; 32],
+        };
+        OsRng.fill_bytes(&mut identity.seed);
+        OsRng.fill_bytes(&mut identity.device_seed);
+        identity
     }
     pub fn id(&self) -> String {
         format!(
@@ -179,6 +184,47 @@ impl ContactCard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fixed_seed_card_signature_remains_compatible() {
+        // Public RFC 8032 section 7.1 test-1 seed, never an application credential.
+        let identity = LocalIdentity {
+            seed: hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .unwrap()
+                .try_into()
+                .unwrap(),
+            device_seed: [11; 32],
+        };
+        assert_eq!(
+            identity.id(),
+            "tp1:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        );
+        let signature = SigningKey::from_bytes(&identity.seed).sign(b"");
+        assert_eq!(
+            hex::encode(signature.to_bytes()),
+            concat!(
+                "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555f",
+                "b8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+            )
+        );
+        let card = identity
+            .claim("compatibility_fixture", 1_700_000_000)
+            .unwrap();
+        card.verify(1_700_000_000).unwrap();
+        // Captured with ed25519-dalek 2.2.0 before upgrading. This protects both
+        // existing contact verification and byte-for-byte signature compatibility.
+        let legacy = r#"{"version":1,"identity_id":"tp1:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","device_key":"66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a","username":"compatibility_fixture","issued_at":1700000000,"expires_at":1702592000,"signature":"4590c01369ec798c5cc2166d8e845e2fa87e18afd0e7f5ccb4c1ff6c7792ffd36f6e9b83aa8e769488c43bbf5070ccf9679fd4ecded4d2a5ed4e38ae661d4f0c"}"#;
+        let restored: LocalIdentity =
+            serde_json::from_str(&serde_json::to_string(&identity).unwrap()).unwrap();
+        assert_eq!(restored.id(), identity.id());
+        assert_eq!(serde_json::to_string(&card).unwrap(), legacy);
+        assert_eq!(
+            ContactCard::parse(legacy, 1_700_000_000)
+                .unwrap()
+                .identity_id,
+            restored.id()
+        );
+    }
+
     #[test]
     fn identities_claims_and_recycling() {
         let a = LocalIdentity::generate();

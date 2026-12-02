@@ -1,8 +1,8 @@
 {
   "status": "DRAFT \u2014 REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.",
   "target": "Windows x86_64; Cargo resolved graph and installed npm packages",
-  "cargo_lock_sha256": "f2b3cc2251d4332fefdf8a6cf587c41985c21ec1bf7f80084cfa45b80dbcf5b6",
-  "npm_lock_sha256": "f2d34cf4c99090442521236cd42412114bde8c38fadddecf3a7575f841f482d4",
+  "cargo_lock_sha256": "4bd96d6f9473dfc47d18e131906b34b0ae93b95b00b7dca82dee0cbd548dd242",
+  "npm_lock_sha256": "5d75bad36c8afe094daf8934b6cf2a140ebd3b4ede9132979754d6cf17788cd4",
   "packages": [
     {
       "ecosystem": "cargo",
@@ -337,6 +337,23 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "block-buffer",
+      "version": "0.12.1",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/utils",
+      "notice_files": [
+        {
+          "file": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "file": "LICENSE-MIT",
+          "sha256": "98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01"
+        }
+      ]
+    },
+    {
+      "ecosystem": "cargo",
       "name": "brotli",
       "version": "9.1.1",
       "license": "BSD-3-Clause AND MIT",
@@ -636,25 +653,8 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "const-oid",
-      "version": "0.9.6",
-      "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/formats/tree/master/const-oid",
-      "notice_files": [
-        {
-          "file": "LICENSE-APACHE",
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "file": "LICENSE-MIT",
-          "sha256": "bada9e7ed8dc00d63502053c455d7c8d7575dfb7e8277a2a832531844d900682"
-        }
-      ]
-    },
-    {
-      "ecosystem": "cargo",
       "name": "cookie",
-      "version": "0.18.2",
+      "version": "0.18.3",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/SergioBenitez/cookie-rs",
       "notice_files": [
@@ -793,6 +793,23 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "crypto-common",
+      "version": "0.2.2",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/traits",
+      "notice_files": [
+        {
+          "file": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "file": "LICENSE-MIT",
+          "sha256": "d2e7ec5355c96eeade56b09187ceb48a6a30299da3ce7531a66d3d11405ab963"
+        }
+      ]
+    },
+    {
+      "ecosystem": "cargo",
       "name": "cssparser",
       "version": "0.37.0",
       "license": "MPL-2.0",
@@ -837,13 +854,13 @@
     {
       "ecosystem": "cargo",
       "name": "curve25519-dalek",
-      "version": "4.1.3",
+      "version": "5.1.0",
       "license": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek",
       "notice_files": [
         {
           "file": "LICENSE",
-          "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+          "sha256": "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077"
         }
       ]
     },
@@ -965,23 +982,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "der",
-      "version": "0.7.10",
-      "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/formats/tree/master/der",
-      "notice_files": [
-        {
-          "file": "LICENSE-APACHE",
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "file": "LICENSE-MIT",
-          "sha256": "ad64fcb9589f162720f3cc5010ad76ca6ad3764e11861f9192c489df176bb71d"
-        }
-      ]
-    },
-    {
-      "ecosystem": "cargo",
       "name": "der-parser",
       "version": "10.0.0",
       "license": "MIT OR Apache-2.0",
@@ -1054,6 +1054,23 @@
         {
           "file": "LICENSE-MIT",
           "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+        }
+      ]
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "digest",
+      "version": "0.11.3",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/traits",
+      "notice_files": [
+        {
+          "file": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "file": "LICENSE-MIT",
+          "sha256": "af59cea35d7f5e2777a713b8d155d65efa2c339eb43f3c14e868c6ac8506edad"
         }
       ]
     },
@@ -1201,9 +1218,9 @@
     {
       "ecosystem": "cargo",
       "name": "ed25519",
-      "version": "2.2.3",
+      "version": "3.0.0",
       "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/signatures/tree/master/ed25519",
+      "repository": "https://github.com/RustCrypto/signatures",
       "notice_files": [
         {
           "file": "LICENSE-APACHE",
@@ -1211,14 +1228,14 @@
         },
         {
           "file": "LICENSE-MIT",
-          "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+          "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
         }
       ]
     },
     {
       "ecosystem": "cargo",
       "name": "ed25519-dalek",
-      "version": "2.2.0",
+      "version": "3.0.0",
       "license": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek",
       "notice_files": [
@@ -1427,7 +1444,7 @@
     {
       "ecosystem": "cargo",
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url",
       "notice_files": [
@@ -1651,6 +1668,23 @@
         {
           "file": "LICENSE-MIT",
           "sha256": "dc91f8200e4b2a1f9261035d4c18c33c246911a6c0f7b543d75347e61b249cff"
+        }
+      ]
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "hybrid-array",
+      "version": "0.4.15",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/hybrid-array",
+      "notice_files": [
+        {
+          "file": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "file": "LICENSE-MIT",
+          "sha256": "70c9d40f1f9545c3f133b8a67206e89da850f6468eed072281bb3701514114a9"
         }
       ]
     },
@@ -2681,7 +2715,7 @@
     {
       "ecosystem": "cargo",
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/taiki-e/pin-project-lite",
       "notice_files": [
@@ -2692,23 +2726,6 @@
         {
           "file": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-        }
-      ]
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "pkcs8",
-      "version": "0.10.2",
-      "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/formats/tree/master/pkcs8",
-      "notice_files": [
-        {
-          "file": "LICENSE-APACHE",
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "file": "LICENSE-MIT",
-          "sha256": "ad64fcb9589f162720f3cc5010ad76ca6ad3764e11861f9192c489df176bb71d"
         }
       ]
     },
@@ -3659,6 +3676,23 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "sha2",
+      "version": "0.11.3",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "notice_files": [
+        {
+          "file": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "file": "LICENSE-MIT",
+          "sha256": "831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25"
+        }
+      ]
+    },
+    {
+      "ecosystem": "cargo",
       "name": "shlex",
       "version": "2.0.1",
       "license": "MIT OR Apache-2.0",
@@ -3677,9 +3711,9 @@
     {
       "ecosystem": "cargo",
       "name": "signature",
-      "version": "2.2.0",
+      "version": "3.0.0",
       "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/traits/tree/master/signature",
+      "repository": "https://github.com/RustCrypto/traits",
       "notice_files": [
         {
           "file": "LICENSE-APACHE",
@@ -3687,7 +3721,7 @@
         },
         {
           "file": "LICENSE-MIT",
-          "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+          "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
         }
       ]
     },
@@ -3799,23 +3833,6 @@
         {
           "file": "LICENSE",
           "sha256": "6ac8711fb340c62ce0a4ecd463342d3fa0e8e70de697c863a2e1c0c53006003c"
-        }
-      ]
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "spki",
-      "version": "0.7.3",
-      "license": "Apache-2.0 OR MIT",
-      "repository": "https://github.com/RustCrypto/formats/tree/master/spki",
-      "notice_files": [
-        {
-          "file": "LICENSE-APACHE",
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "file": "LICENSE-MIT",
-          "sha256": "c995204cc6bad2ed67dd41f7d89bb9f1a9d48e0edd745732b30640d7912089a4"
         }
       ]
     },
@@ -4567,7 +4584,7 @@
     {
       "ecosystem": "cargo",
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url",
       "notice_files": [
@@ -6773,7 +6790,7 @@
     {
       "ecosystem": "npm",
       "name": "ws",
-      "version": "8.22.2",
+      "version": "8.23.1",
       "license": "MIT",
       "development": true,
       "notice_files": [

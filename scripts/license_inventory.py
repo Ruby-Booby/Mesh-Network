@@ -59,7 +59,10 @@ report = {'status': 'DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE
           'npm_lock_sha256': digest(ROOT / 'package-lock.json'),
           'packages': sorted(packages, key=lambda p: (p['ecosystem'], p['name'], p['version']))}
 (OUT / 'dependency-inventory.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-(OUT / 'third-party-license-texts.txt').write_text('\n'.join(notices), encoding='utf-8')
+# Normalize trailing whitespace in the combined document only. Source license
+# files and their recorded hashes remain untouched.
+notice_text = '\n'.join(line.rstrip() for line in '\n'.join(notices).splitlines()) + '\n'
+(OUT / 'third-party-license-texts.txt').write_text(notice_text, encoding='utf-8')
 print(json.dumps({'packages': len(packages), 'licenses': dict(Counter(str(p['license']) for p in packages)),
                   'missing_license': [p['name'] for p in packages if not p['license']],
                   'missing_root_notice': [p['name'] for p in packages if not p['notice_files']]}, indent=2))

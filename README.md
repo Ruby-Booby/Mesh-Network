@@ -18,7 +18,9 @@ The [connection policy API](docs/protocols/connection-liveness.md) adds explicit
 
 The [outbound dial controller](docs/protocols/local-dial-budgets.md) now bounds concurrent calls, pending/established connections and repeated attempts across a locally configured pool. Free dial helpers share process defaults. Reservations survive messaging handoff; local shutdown stops associated connections while keeping committed messages. These controls do not bound inbound traffic or replace bandwidth/CPU quotas.
 
-The November 19 full JavaScript dependency audit reports zero findings after GitHub withdrew the earlier picomatch advisory; no dependency override or suppression was applied. Six Rust advisory warnings remain. See [current security review](docs/security/dial-budget-review.md); passing an advisory scan does not establish production security.
+The [incoming admission controller](docs/protocols/inbound-admission.md) now bounds incoming requests, concurrent server handshakes and live incoming connections across shared listeners. Standard QUIC address validation precedes TLS; bounded buffering and lifecycle cleanup preserve capacity after failures. These limits do not stop raw packet floods or guarantee fair access under attack.
+
+The December 2 dependency refresh fixes newly reported ws, cookie, URL and curve25519 findings, plus a yanked dependency. The identity-library upgrade preserves existing signed contact cards and identity formats in regression tests. Final scans report zero npm findings and zero Rust vulnerability-category entries; **six Rust advisory warnings remain**, including the Linux release blocker. See [current security review](docs/security/inbound-admission-review.md); passing an advisory scan does not establish production security.
 
 - Locally generated Ed25519 identity and separate device key; no email/phone/account server.
 - Passphrase-encrypted SQLite vault using Argon2id + XChaCha20-Poly1305 from RustCrypto; keys stay in Rust.
@@ -61,7 +63,7 @@ npm.cmd test
 npm.cmd audit
 ```
 
-See [dial-budget validation](docs/architecture/dial-budget-validation.md) for the latest checks and advisory status, and [revocation validation](docs/architecture/revocation-validation.md) for the preceding checkpoint. The original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
+See [incoming admission validation](docs/architecture/inbound-validation.md) for the latest checks and advisory status: 135 Rust tests, five interface tests and 15 native checks passed. The earlier [dial-budget validation](docs/architecture/dial-budget-validation.md) and original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
 
 For the experimental networking slice, read [protocol decisions](docs/architecture/network-slice.md) and [network validation](docs/architecture/network-validation.md). Run a real loopback-only demonstration with ephemeral identities:
 

@@ -253,7 +253,23 @@ mod tests {
             av.clone(),
         )
         .unwrap();
-        let good = DirectEndpoint::bind("127.0.0.1:0".parse().unwrap(), mode(), &bc, av).unwrap();
+        let inbound_controller = std::sync::Arc::new(
+            tripath_transport::InboundController::new(tripath_transport::InboundLimits {
+                concurrent_handshakes: 1,
+                connections: 1,
+                ..tripath_transport::InboundLimits::default()
+            })
+            .unwrap(),
+        );
+        let good = DirectEndpoint::bind_with_inbound(
+            "127.0.0.1:0".parse().unwrap(),
+            mode(),
+            &bc,
+            av,
+            tripath_transport::ConnectionPolicy::default(),
+            inbound_controller.clone(),
+        )
+        .unwrap();
         let ad = b
             .advertise(bc.certificate(), bp.key_package(), now)
             .unwrap();
@@ -346,6 +362,9 @@ mod tests {
         assert_eq!(controller.usage().unwrap().dial_calls, 0);
         assert_eq!(controller.usage().unwrap().reserved_connections, 1);
         assert_eq!(controller.usage().unwrap().attempts_in_window, 2); // Includes rejected TLS pin.
+        assert_eq!(inbound_controller.usage().unwrap().handshakes, 0);
+        assert_eq!(inbound_controller.usage().unwrap().reserved_connections, 1);
+        assert_eq!(inbound_controller.usage().unwrap().requests_in_window, 2);
         let id = a
             .queue_text("discovered, pinned and encrypted")
             .await
@@ -389,7 +408,9 @@ mod tests {
         assert_eq!(a.queued().await.unwrap().len(), 1);
         assert_eq!(b.history().await.unwrap().len(), 1);
         tokio::time::timeout(Duration::from_secs(2), async {
-            while controller.usage().unwrap().reserved_connections != 0 {
+            while controller.usage().unwrap().reserved_connections != 0
+                || inbound_controller.usage().unwrap().reserved_connections != 0
+            {
                 tokio::task::yield_now().await;
             }
         })
