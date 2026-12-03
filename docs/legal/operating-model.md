@@ -2,7 +2,7 @@
 
 DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
 
-Updated November 19, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
+Updated December 3, 2026. This document describes present behavior; the desired network is listed separately. The developer's legal entity, contact address, intended markets, age eligibility and legal policy authority have not been supplied. Do not publish these drafts as effective customer agreements.
 
 ## Present software and control
 
@@ -39,6 +39,8 @@ The subsequent local revocation increment links dialed connections to their issu
 The native outbound controller now permits trusted local callers to configure shared dial/connection reservations and an attempt-rate window. Default helpers share a local process pool. Accounting retains bounded monotonic timestamps and aggregate counts in memory, without peer identifiers, addresses or message content; no archive or external reporting exists. Local shutdown stops managed dials and closes associated links without deleting committed messages. These controls do not bound independent processes, raw inbound traffic, bandwidth or battery and are not connected to desktop settings yet.
 
 The December 2 incoming-admission increment adds shared local request/handshake/connection limits and standard QUIC source-address validation before server TLS. Admission accounting contains bounded monotonic timestamps and aggregate counts, not identity/address fields or message contents. QUIC itself still processes source addresses, validation tokens and connection metadata for transport; this is not anonymous routing. Accounting is not persisted or uploaded. Custom controller shutdown closes its incoming links without deleting stored messages. The desktop starts no new listener, and developer collection remains absent. Dependency updates preserve the local identity and contact formats; no new data recipient or secondary purpose is added.
+
+The December 3 cryptographic increment requires hybrid ML-KEM/X25519 key establishment and AES-256-GCM for newly established native QUIC links. Computation runs on the participating devices; AWS-LC is a local library and adds no AWS service or new data recipient. MLS message encryption and identity authentication remain classical. This does not establish complete post-quantum E2EE, protect old recordings retroactively, or prevent future quantum impersonation. It adds no collection, network service or desktop networking. Existing vaults and identity formats are unchanged; old classical-only native peers cannot connect to upgraded peers. See [migration boundaries](../architecture/quantum-migration.md).
 
 ## Intended model requiring future implementation and review
 

@@ -20,6 +20,8 @@ The [outbound dial controller](docs/protocols/local-dial-budgets.md) now bounds 
 
 The [incoming admission controller](docs/protocols/inbound-admission.md) now bounds incoming requests, concurrent server handshakes and live incoming connections across shared listeners. Standard QUIC address validation precedes TLS; bounded buffering and lifecycle cleanup preserve capacity after failures. These limits do not stop raw packet floods or guarantee fair access under attack.
 
+Native links now require the maintained rustls/AWS-LC **X25519MLKEM768 hybrid key exchange and AES-256-GCM**. Classical-only peers are rejected; fresh connections cannot resume old TLS sessions or use 0-RTT. This targets passive recording of newly established links. **MLS message encryption and identity signatures remain classical**, so this is not complete post-quantum E2EE or protection against future quantum impersonation. Both native peers must upgrade. See the [migration boundaries](docs/architecture/quantum-migration.md) and [validation](docs/architecture/quantum-validation.md). The desktop remains local-only.
+
 The December 2 dependency refresh fixes newly reported ws, cookie, URL and curve25519 findings, plus a yanked dependency. The identity-library upgrade preserves existing signed contact cards and identity formats in regression tests. Final scans report zero npm findings and zero Rust vulnerability-category entries; **six Rust advisory warnings remain**, including the Linux release blocker. See [current security review](docs/security/inbound-admission-review.md); passing an advisory scan does not establish production security.
 
 - Locally generated Ed25519 identity and separate device key; no email/phone/account server.
@@ -63,7 +65,7 @@ npm.cmd test
 npm.cmd audit
 ```
 
-See [incoming admission validation](docs/architecture/inbound-validation.md) for the latest checks and advisory status: 135 Rust tests, five interface tests and 15 native checks passed. The earlier [dial-budget validation](docs/architecture/dial-budget-validation.md) and original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
+See [hybrid transport validation](docs/architecture/quantum-validation.md) for the December 3 checks: 138 Rust tests and five interface tests passed, with six remaining Rust advisory warnings. Native UI checks were not repeated for this transport-only increment. The December 2 [incoming admission validation](docs/architecture/inbound-validation.md) records 135 Rust tests, five interface tests and 15 native checks. The earlier [dial-budget validation](docs/architecture/dial-budget-validation.md) and original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
 
 For the experimental networking slice, read [protocol decisions](docs/architecture/network-slice.md) and [network validation](docs/architecture/network-validation.md). Run a real loopback-only demonstration with ephemeral identities:
 

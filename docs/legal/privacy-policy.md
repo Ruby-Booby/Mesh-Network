@@ -6,6 +6,8 @@ Controller/operator identity, privacy contact, collection purpose, intended mark
 
 ## Current local implementation
 
+December 3 cryptographic update: experimental native links require hybrid ML-KEM/X25519 key establishment and AES-256-GCM, computed locally by each participant. No cloud encryption service or new recipient is added. Message-layer MLS encryption and identity signatures still use classical algorithms; this is not a promise of complete quantum resistance. The desktop remains a local draft application; developer collection remains absent. Existing storage and retention rules below are unchanged.
+
 The current app generates keys locally and keeps identity seeds, signed names, contacts, block flags, drafts and settings in a passphrase-encrypted SQLite vault. It does not require email, phone or GPS. No messaging network, developer collection, analytics, geolocation call, consent database or archive exists. Public contact cards are shared manually by users. Ciphertext sizes/file activity remain visible locally; unlocked memory and screens contain plaintext. No password reset exists.
 
 Local draft retention is selectable: 1 hour, 1 day, 7 days or 30 days. Expiration is logical, with checks while unlocked and before displaying data after unlock. Backups/SSD remnants may retain encrypted copies; contact records persist until removal. OS/WebView/clipboard behavior requires separate review.

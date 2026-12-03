@@ -1,6 +1,7 @@
 //! Experimental native direct transport. No listener is started by the desktop app.
 mod inbound;
 mod policy;
+mod tls;
 pub use inbound::{InboundController, InboundLimits, InboundUsage};
 pub use policy::ConnectionPolicy;
 use quinn::{
@@ -170,39 +171,8 @@ impl DirectEndpoint {
         policy.validate()?;
         inbound.ensure_running()?;
         fresh(&peer)?;
-        let mut roots = rustls::RootCertStore::empty();
-        roots
-            .add(CertificateDer::from(peer.certificate().to_vec()))
-            .map_err(|_| Error("peer certificate"))?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
-            Arc::new(roots.clone()),
-            provider.clone(),
-        )
-        .build()
-        .map_err(|_| Error("client certificate verifier"))?;
-        let mut server_tls = rustls::ServerConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|_| Error("TLS version"))?
-            .with_client_cert_verifier(verifier)
-            .with_single_cert(
-                vec![credentials.certificate.clone()],
-                credentials.private_key.clone_key().into(),
-            )
-            .map_err(|_| Error("server certificate"))?;
-        server_tls.alpn_protocols = vec![ALPN.to_vec()];
-        server_tls.max_early_data_size = 0;
-        let mut client_tls = rustls::ClientConfig::builder_with_provider(provider)
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|_| Error("TLS version"))?
-            .with_root_certificates(roots)
-            .with_client_auth_cert(
-                vec![credentials.certificate.clone()],
-                credentials.private_key.clone_key().into(),
-            )
-            .map_err(|_| Error("client certificate"))?;
-        client_tls.alpn_protocols = vec![ALPN.to_vec()];
-        client_tls.enable_early_data = false;
+        let (server_tls, client_tls) = tls::configs(credentials, &peer)?;
+        let initial = tls::initial_suite()?;
         let mut transport = quinn::TransportConfig::default();
         transport
             .max_concurrent_bidi_streams(0u8.into())
@@ -220,7 +190,8 @@ impl DirectEndpoint {
             ));
         let transport = Arc::new(transport);
         let mut server = quinn::ServerConfig::with_crypto(Arc::new(
-            QuicServerConfig::try_from(server_tls).map_err(|_| Error("QUIC server TLS"))?,
+            QuicServerConfig::with_initial(Arc::new(server_tls), initial)
+                .map_err(|_| Error("QUIC server TLS"))?,
         ));
         server.transport_config(transport.clone());
         server
@@ -228,7 +199,8 @@ impl DirectEndpoint {
             .incoming_buffer_size(64 * 1024)
             .incoming_buffer_size_total(512 * 1024);
         let mut client = quinn::ClientConfig::new(Arc::new(
-            QuicClientConfig::try_from(client_tls).map_err(|_| Error("QUIC client TLS"))?,
+            QuicClientConfig::with_initial(Arc::new(client_tls), initial)
+                .map_err(|_| Error("QUIC client TLS"))?,
         ));
         client.transport_config(transport);
         let mut endpoint = Endpoint::server(server, address).map_err(|_| Error("socket bind"))?;

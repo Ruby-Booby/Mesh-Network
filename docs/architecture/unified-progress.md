@@ -1,6 +1,6 @@
 # Unified-specification progress and release status
 
-Updated: 2026-12-02. **Development only; public release blocked.** Source is uploaded to the owner-authorized private GitHub repository Ruby-Booby/Tri-Path on main. Remote privacy and commit/tree equality are verified for each upload. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
+Updated: 2026-12-03. **Development only; public release blocked.** Source is uploaded to the owner-authorized private GitHub repository Ruby-Booby/Tri-Path on main. Remote privacy and commit/tree equality are verified for each upload. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
 
 ## Completed work in this increment
 
@@ -28,7 +28,11 @@ Updated: 2026-12-02. **Development only; public release blocked.** Source is upl
 
 16. Incoming admission now shares local request, TLS-handshake and live-connection budgets, validates source reachability with standard QUIC Retry, bounds pending buffers and preserves independent host authorization. Real interruption, overload, shutdown and coordinator handoff regressions pass. Security dependency updates include a backward-compatible identity-format migration to dalek 3 / curve25519 5.1. See [protocol](../protocols/inbound-admission.md), [review](../security/inbound-admission-review.md) and [validation](inbound-validation.md). No desktop networking, collection or agent surface is enabled.
 
+17. Native transport now requires hybrid X25519MLKEM768 plus AES-256-GCM, without classical fallback, TLS resumption or 0-RTT. Cryptography executes locally; no cloud encryption service is added. Existing identities, vaults, MLS and three logical tracks remain. MLS and signatures are still classical, so this is only the first quantum migration increment. See [migration](quantum-migration.md), [review](../security/quantum-transport-review.md) and [validation](quantum-validation.md). Both native peers must upgrade; the desktop remains local-only.
+
 ## Tests and evidence
+
+December 3 validation: **138 Rust tests and five interface tests passed**, along with web build and workspace Clippy. A fragmented-handshake test assumption was corrected without relaxing resource limits. Fresh audits report zero npm findings, zero Rust vulnerability-category entries and six remaining Rust warnings. License records remain 452 with 18 notice investigations. Native UI smoke was not repeated for this transport-only change; the December 2 result below remains historical. No complete quantum-security or public-release claim follows.
 
 Latest December 2 validation: **135 Rust tests, five interface tests and 15 real native checks passed**; web/native builds, Clippy and formatting passed. Final npm audit has zero findings; final Rust audit has zero vulnerability-category entries and six inherited warnings. Initial new advisory findings and one failed admission test were fixed; both failing and passing evidence remain recorded. The refreshed license inventory has 452 package records and 18 unresolved notice investigations. These checks do not complete the master specification or authorize release.
 

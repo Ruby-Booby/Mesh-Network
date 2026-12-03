@@ -13,7 +13,8 @@ pub struct InboundLimits {
     pub concurrent_handshakes: usize,
     /// Includes pending TLS handshakes and established incoming connections.
     pub connections: usize,
-    /// Counts both an initial request and the validated request after Retry.
+    /// Counts every admitted incoming arrival, including unvalidated fragments
+    /// surfaced separately by QUIC and the validated request after Retry.
     pub requests_per_window: usize,
     pub request_window: Duration,
 }

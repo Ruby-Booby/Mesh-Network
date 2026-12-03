@@ -233,16 +233,19 @@ async fn retry_precedes_tls_and_rate_exhaustion_prevents_handshake() {
             stopped: false,
         }
     );
-    // A fresh independent pool can complete exactly the initial + validated requests.
+    // A fresh independent pool permits the initial + validated requests. A
+    // fragmented ClientHello can produce another unvalidated arrival after
+    // Quinn cleans up the original incoming state to send Retry.
     let controller = Arc::new(InboundController::new(limits()).unwrap());
     let (a, b) = endpoints(controller.clone(), ConnectionPolicy::default(), false);
     let (_outbound, inbound) = connected(&a, &b).await;
-    assert_eq!(controller.usage().unwrap().requests_in_window, 2);
+    let requests = controller.usage().unwrap().requests_in_window;
+    assert!((2..=limits().requests_per_window).contains(&requests));
     assert_eq!(controller.usage().unwrap().handshakes, 0);
     assert_eq!(controller.usage().unwrap().reserved_connections, 1);
     drop(inbound);
     until(|| controller.usage().unwrap().reserved_connections == 0).await;
-    assert_eq!(controller.usage().unwrap().requests_in_window, 2); // No rate refund.
+    assert_eq!(controller.usage().unwrap().requests_in_window, requests); // No rate refund.
 }
 
 #[tokio::test]
@@ -275,7 +278,8 @@ async fn failed_authentication_releases_capacity_without_refunding_requests() {
     drop(outbound);
     assert_eq!(controller.usage().unwrap().reserved_connections, 0);
     assert_eq!(controller.usage().unwrap().handshakes, 0);
-    assert_eq!(controller.usage().unwrap().requests_in_window, 2);
+    assert!((2..=limits().requests_per_window)
+        .contains(&controller.usage().unwrap().requests_in_window));
     let (a, b) = endpoints(controller.clone(), ConnectionPolicy::default(), false);
     let _connections = connected(&a, &b).await;
 }
@@ -366,7 +370,8 @@ async fn stalled_tls_cancel_timeout_and_shutdown_release_both_permits() {
         let accept = tokio::spawn(async move { b.accept().await });
         until(|| controller.usage().unwrap().handshakes == 1).await;
         assert_eq!(controller.usage().unwrap().reserved_connections, 1);
-        assert_eq!(controller.usage().unwrap().requests_in_window, 2);
+        let requests = controller.usage().unwrap().requests_in_window;
+        assert!((2..=limits().requests_per_window).contains(&requests));
         match event {
             0 => {
                 accept.abort();
@@ -388,7 +393,7 @@ async fn stalled_tls_cancel_timeout_and_shutdown_release_both_permits() {
         }
         until(|| controller.usage().unwrap().reserved_connections == 0).await;
         assert_eq!(controller.usage().unwrap().handshakes, 0);
-        assert_eq!(controller.usage().unwrap().requests_in_window, 2);
+        assert_eq!(controller.usage().unwrap().requests_in_window, requests);
         outbound.abort();
         let _ = outbound.await;
         proxy.abort();
