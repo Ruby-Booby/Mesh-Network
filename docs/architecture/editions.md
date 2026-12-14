@@ -1,5 +1,7 @@
 # Normal and Developer editions
 
+Exploratory architecture for a personal hobby project built for fun and learning. These proposed editions are design exercises, not offered products or an active collection service. See [project context](../README.md).
+
 Status: required architecture, not two completed distributions. The unified master specification supersedes the earlier own-messages-only monitor design. Current Phase 1 code has no collection capability.
 
 ## Normal Edition

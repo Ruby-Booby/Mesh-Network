@@ -2,7 +2,9 @@
 
 **Rust · TypeScript · React · Tauri · QUIC · MLS · SQLite**
 
-Tri-Path is a decentralized mesh-network project focused on private communication, authenticated peers, and resilient local state. It combines a working Windows application for encrypted local data with experimental Rust libraries for peer-to-peer messaging. The long-term design supports humans and autonomous agents without a mandatory central messaging server.
+Mesh Network (internally named Tri-Path) is a **personal hobby project built for fun, learning, and experimentation** with Rust, cryptography, and peer-to-peer networking. It combines a working Windows application for encrypted local data with experimental Rust libraries for peer messaging.
+
+This repository shares a learning project, not a company product or an operated messaging service. The roadmap, edition concepts, and legal drafts are exploratory design notes, not launch commitments or active customer agreements. See the [project context](docs/README.md).
 
 > **Development prototype.** The desktop currently saves encrypted local drafts. Separate native libraries demonstrate real encrypted peer communication over loopback UDP. Distributed mesh discovery, multi-hop routing, and communication between devices on different Internet connections remain future milestones.
 
@@ -93,6 +95,8 @@ The full Windows runner, `.\scripts\Test-TriPath.ps1`, also builds the native ap
 
 ## Roadmap and release boundaries
 
+These are ideas for further hobby experimentation. There is no launch schedule, customer offering, or service commitment.
+
 Remaining integration work includes connecting desktop conversations to the native networking core and demonstrating communication between devices on different Internet connections. The broader roadmap includes:
 
 - Distributed discovery, NAT traversal, privacy relays, and adaptive mesh routing.
@@ -106,6 +110,8 @@ These are planned capabilities. The current project does not claim full anonymit
 Separate Normal and Developer editions are specified but not implemented. **No developer collection exists today.** Future collection requires group-specific authorization, required consent, and current legally reviewed policy; it must exclude DMs, private groups, Global/Discovery content, files, and relay transit. Unknown or unreviewed policy means access disabled. [Edition boundaries](docs/architecture/editions.md).
 
 For a deeper review, start with the [repository audit](docs/architecture/repository-audit.md), [threat model](docs/security/threat-model.md), [current progress](docs/architecture/unified-progress.md), and [actual operating model](docs/legal/operating-model.md). Professional legal review and independent security review remain release gates.
+
+The [December 14 repository hygiene review](docs/security/repository-hygiene-review.md) records a scan of the published history and the disposition of scanner findings. It is a limited check, not a guarantee that every possible secret or vulnerability has been detected.
 
 ## License and access
 

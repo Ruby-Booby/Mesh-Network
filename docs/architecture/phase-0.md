@@ -1,5 +1,7 @@
 # Tri-Path architecture — Phase 0
 
+Reading context, clarified 2026-12-14: this is a historical design document within a personal hobby project built for fun and learning. Its proposed platforms, services and phases are exploratory requirements, not a commercial offering or launch commitment. See [project context](../README.md).
+
 Status: historical design baseline from the original Phase 0/1 scope. The later unified specification authorizes continued staged work. Protocols below are original contracts and release gates; consult the current progress and network-slice documents for implemented behavior. No production-security claim is made.
 
 Historical baseline: the unified specification now supersedes this document's roadmap and collection scope. Read `repository-audit.md`, `editions.md` and `unified-progress.md` for current status. In particular Global attachments/local retention are now planned, and the developer recipient is limited to authorized ordinary-group text under policy/consent gates. Neither change implies a network implementation exists.

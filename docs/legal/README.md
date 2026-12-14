@@ -1,8 +1,10 @@
-# Legal review packet
+# Hobby-project legal design notes
 
 DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
 
-No draft is an attorney opinion, approved jurisdiction policy or effective public-service agreement. Public release is blocked. The developer's legal identity, collection purpose, contact channels, markets and eligibility rules must be resolved before use with customers. Review the [actual operating model](operating-model.md) first; planned network/collection behavior is not implemented.
+These documents belong to a personal hobby project built for fun and learning. They explore issues that hypothetical future features would raise; they do not establish a company, customer relationship, operated messaging service, or plan to launch one. See [project context](../README.md).
+
+No draft is an attorney opinion, approved jurisdiction policy or effective public-service agreement. Consumer release remains blocked. Any future use with customers would first require resolving the operator's identity, collection purpose, contact channels, markets and eligibility rules. Review the [actual operating model](operating-model.md) first; planned network/collection behavior is not implemented.
 
 Drafts:
 

@@ -1,6 +1,10 @@
 TRI-PATH — POSSIBLE FUTURE
 Recorded: 2026-11-24
 
+Project context clarified 2026-12-14: a personal hobby project built for fun and
+learning. This historical proposal is an exploratory design note, not an active
+collection service, company product, or launch commitment.
+
 DRAFT — REQUIRES REVIEW BY QUALIFIED LEGAL COUNSEL BEFORE PUBLIC RELEASE.
 
 Proposal: minimize identifiers in authorized developer group-text collection.
