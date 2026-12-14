@@ -2,7 +2,7 @@
 
 Follow the latest unified Tri-Path specification supplied by the project owner. Begin new feature work with the repository audit and preserve existing validated local functionality.
 
-- Keep implementation source private and proprietary. No external publication, registry submission or release without explicit owner approval.
+- The owner authorized public source visibility on 2026-12-14 at `Ruby-Booby/Mesh-Network`, superseding the earlier private-source requirement. Preserve the proprietary license and exclude secrets, user data and local artifacts. This authorization does not approve consumer releases, registry submissions or production-security claims.
 - Deliver separate Normal and Developer editions. Read `docs/architecture/editions.md`; a debug build is not Developer Edition.
 - Developer collection is limited to explicitly authorized ordinary-group text received live on the enrolled laptop. Never collect DMs, private groups, Global, Discovery, attachments or relay transit through developer privileges.
 - Collection is manually enabled, OFF by default, with no offline delegation or backfill. Developer access must be OFF without current legally reviewed policy and required consent. Never invent attorney approval.

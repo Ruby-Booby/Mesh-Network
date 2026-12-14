@@ -1,6 +1,6 @@
 # Unified-specification progress and release status
 
-Updated: 2026-12-03. **Development only; public release blocked.** Source is uploaded to the owner-authorized private GitHub repository Ruby-Booby/Tri-Path on main. Remote privacy and commit/tree equality are verified for each upload. No public source publication or consumer release is authorized by that upload. This is incremental delivery, not completion of the full master specification.
+Updated: 2026-12-14. **Development only; consumer release blocked.** The owner authorized renaming the GitHub repository to [Ruby-Booby/Mesh-Network](https://github.com/Ruby-Booby/Mesh-Network) and making its source public. The proprietary license remains in place. This replaces the earlier private-source hosting requirement without approving consumer releases or completing the master specification. Earlier dated reports describe the repository's visibility at their checkpoints; they are historical evidence. The README heading is now Mesh Network; internal Tri-Path application and crate identifiers are unchanged.
 
 ## Completed work in this increment
 

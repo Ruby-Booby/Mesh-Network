@@ -109,4 +109,4 @@ For a deeper review, start with the [repository audit](docs/architecture/reposit
 
 ## License and access
 
-Private, proprietary source. Access to this repository does not grant redistribution rights; see [LICENSE](LICENSE). Third-party components retain their own licenses and attribution requirements. Legal documents are drafts awaiting qualified counsel, and no public release is authorized by this repository.
+The owner has authorized public source visibility at [Ruby-Booby/Mesh-Network](https://github.com/Ruby-Booby/Mesh-Network). The existing proprietary [LICENSE](LICENSE) remains in place; no open-source license is added by this visibility change. Third-party components retain their own licenses and attribution requirements. Legal documents remain drafts awaiting qualified counsel, and consumer releases remain blocked by the documented review and implementation gates.
