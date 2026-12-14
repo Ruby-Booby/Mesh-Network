@@ -1,4 +1,4 @@
-# Tri-Path — Mesh Network
+# Mesh Network
 
 **Rust · TypeScript · React · Tauri · QUIC · MLS · SQLite**
 
