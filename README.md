@@ -1,95 +1,112 @@
-# Tri-Path — local app and experimental peer transport
+# Tri-Path — Mesh Network
 
-The native application implements the local milestone: conversation entries are encrypted local drafts and are never transmitted. Separate experimental Rust libraries now exchange MLS-encrypted text over authenticated QUIC in real loopback tests. **The desktop app is not yet a network messenger; privacy routing and Internet-device acceptance remain incomplete.** This is development software, not an independently reviewed secure messenger.
+**Rust · TypeScript · React · Tauri · QUIC · MLS · SQLite**
 
-The newer unified specification starts with the [repository audit](docs/architecture/repository-audit.md), [actual operating model](docs/legal/operating-model.md) and [initial security checkpoint](docs/security/pre-expansion-audit.md). See [current staged progress](docs/architecture/unified-progress.md); the old phase numbers below describe historical local-app validation, not completion of the unified roadmap.
+Tri-Path is a decentralized mesh-network project focused on private communication, authenticated peers, and resilient local state. It combines a working Windows application for encrypted local data with experimental Rust libraries for peer-to-peer messaging. The long-term design supports humans and autonomous agents without a mandatory central messaging server.
 
-The native libraries keep encrypted history, queues and delivery records while requiring fresh authenticated MLS sessions after reopening a vault. New vaults never persist MLS ratchet secrets; older snapshots are removed during migration. The [session coordinator](docs/protocols/session-coordinator.md) confirms both peers' session context, handles queued sends/ACKs, bounds reordered traffic and closes interrupted operations. It remains separate from the desktop. An explicit [missing-vault repair API](docs/protocols/initial-repair.md) now uses signed proposals and local approval to rebuild empty records without overwriting the surviving vault. It does not restore lost history, receipts or keys; read the [recovery limits](docs/architecture/durable-sessions.md).
+> **Development prototype.** The desktop currently saves encrypted local drafts. Separate native libraries demonstrate real encrypted peer communication over loopback UDP. Distributed mesh discovery, multi-hop routing, and communication between devices on different Internet connections remain future milestones.
 
-## Implemented
+[Engineering](#engineering-highlights) · [Architecture](#architecture) · [Validation](#validation) · [Run locally](#run-locally) · [Roadmap](#roadmap-and-release-boundaries)
 
-The coordinator's [owned worker boundary](docs/architecture/blocking-work.md) now keeps explicit storage and message-crypto operations off async network threads, with bounded job admission and cancellation tests. Its local-record methods are async; `into_vault()` now returns a Result. This does not connect the desktop to the network.
+## Engineering highlights
 
-The experimental [peer-location API](docs/protocols/peer-locations.md) supports manually exchanged signed addresses, sequence checks, exact destination approval and fallback among approved addresses for the same pinned peer. The [encrypted cache](docs/protocols/discovery-cache.md) preserves blocks, sequence watermarks and address health across normal restarts, and commits publisher counters before releasing signed records. Complete older backups can still roll state back. This is not a DHT, NAT traversal or private discovery service. Privacy mode still refuses to connect until relay routing exists.
+- **Explicit trust boundaries.** Local identities sign expiring peer records; native connections require mutual TLS and exact certificate pins. Privacy mode refuses to connect while relay routing is unavailable. Direct mode requires explicit acknowledgment of IP exposure. [Transport design](docs/architecture/network-slice.md).
+- **Recovery without restoring old encryption state.** Encrypted history, queues, and delivery records survive normal restarts, while live MLS ratchet secrets remain process-local. Recovery establishes a fresh authenticated session, handles duplicate delivery and lost acknowledgments, and reports unavailable content instead of recreating expired messages. [Persistence and recovery](docs/architecture/durable-sessions.md).
+- **Resource control across connection lifetimes.** Shared admission budgets bound incoming requests, handshakes, and live connections. Outbound budgets constrain dialing and retries. Cancellation, timeout, revocation, and shutdown release capacity; bounded workers keep explicit storage and message-crypto operations off async network threads. [Admission](docs/protocols/inbound-admission.md) · [Dial budgets](docs/protocols/local-dial-budgets.md) · [Worker design](docs/architecture/blocking-work.md).
+- **Cryptographic migration with downgrade rejection.** Native transport requires the library-provided X25519MLKEM768 hybrid exchange and AES-256-GCM. Tests reject incompatible peers in both directions. MLS message encryption and identity signatures remain classical; complete post-quantum protection is still a separate migration. [Decision and limitations](docs/architecture/quantum-migration.md).
+- **A testable desktop application.** React and Tauri provide local account creation, signed username claims, identity-bound contacts, blocking, encrypted drafts, configurable retention, and backend-enforced inactivity locking. Native smoke tests exercise the actual WebView2, Rust commands, and SQLite storage. [Local application validation](docs/architecture/validation.md).
 
-The [connection policy API](docs/protocols/connection-liveness.md) adds explicitly configured, bounded retries for approved destinations and optional keepalive (OFF by default). Signed peer authorization still expires and closes the link. Retrying TLS establishment does not automate fresh MLS key exchange or conversation recovery.
+## Architecture
 
-[Local permission revocation](docs/protocols/local-dial-revocation.md) now interrupts pending dials and closes established native connections when their issuing directory/cache blocks a peer, replaces its record, locks or drops. Cancelled cache work revokes permissions without waiting for the worker to exit. Keep the owner alive; independently opened caches/processes and desktop contacts are not automatically synchronized.
+The repository separates local application behavior, cryptography, persistent storage, and untrusted networking. The desktop and experimental network libraries are distinct consumers of shared components; the desktop does not yet start a network service.
 
-The [outbound dial controller](docs/protocols/local-dial-budgets.md) now bounds concurrent calls, pending/established connections and repeated attempts across a locally configured pool. Free dial helpers share process defaults. Reservations survive messaging handoff; local shutdown stops associated connections while keeping committed messages. These controls do not bound inbound traffic or replace bandwidth/CPU quotas.
+| Layer                      | Implementation                                                                              | Responsibility                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Interface and host         | [React / TypeScript](apps/web), [Tauri](apps/desktop)                                       | Responsive local workflows and a Rust command boundary                                     |
+| Local application          | [core](crates/core), [identity](crates/identity)                                            | Account lifecycle, Ed25519 identities, signed names and contact records                    |
+| Encrypted persistence      | [crypto](crates/crypto), [storage](crates/storage)                                          | Argon2id-derived keys, XChaCha20-Poly1305 encryption, SQLite storage                       |
+| Messaging and coordination | [messaging](crates/messaging), [network](crates/network)                                    | mls-rs two-member conversations, delivery acknowledgments, queues and recovery             |
+| Peer connectivity          | [discovery](crates/discovery), [transport](crates/transport), [scheduler](crates/scheduler) | Signed manual peer locations, Quinn/rustls transport, admission controls and A/B/C framing |
 
-The [incoming admission controller](docs/protocols/inbound-admission.md) now bounds incoming requests, concurrent server handshakes and live incoming connections across shared listeners. Standard QUIC address validation precedes TLS; bounded buffering and lifecycle cleanup preserve capacity after failures. These limits do not stop raw packet floods or guarantee fair access under attack.
+The three tracks are **logical channels on one QUIC connection**, not three independent physical routes. Cryptography executes on participating devices; AWS-LC is a local library and adds no AWS service dependency. Application code uses established cryptographic libraries rather than custom encryption algorithms.
 
-Native links now require the maintained rustls/AWS-LC **X25519MLKEM768 hybrid key exchange and AES-256-GCM**. Classical-only peers are rejected; fresh connections cannot resume old TLS sessions or use 0-RTT. This targets passive recording of newly established links. **MLS message encryption and identity signatures remain classical**, so this is not complete post-quantum E2EE or protection against future quantum impersonation. Both native peers must upgrade. See the [migration boundaries](docs/architecture/quantum-migration.md) and [validation](docs/architecture/quantum-validation.md). The desktop remains local-only.
+Protocol decisions, trust assumptions, and staged reviews live in [`docs/architecture`](docs/architecture), [`docs/protocols`](docs/protocols), and [`docs/security`](docs/security).
 
-The December 2 dependency refresh fixes newly reported ws, cookie, URL and curve25519 findings, plus a yanked dependency. The identity-library upgrade preserves existing signed contact cards and identity formats in regression tests. Final scans report zero npm findings and zero Rust vulnerability-category entries; **six Rust advisory warnings remain**, including the Linux release blocker. See [current security review](docs/security/inbound-admission-review.md); passing an advisory scan does not establish production security.
+## Validation
 
-- Locally generated Ed25519 identity and separate device key; no email/phone/account server.
-- Passphrase-encrypted SQLite vault using Argon2id + XChaCha20-Poly1305 from RustCrypto; keys stay in Rust.
-- Signed 30-day local username claims, renewal, stable identity IDs, editable private name history.
-- Import/update signed contact cards, name conflict indicators, identity-bound contacts, blocking and removal.
-- Responsive React interface in Tauri, encrypted conversation drafts, manual lock and five-minute backend-enforced inactivity expiry. Periodic reads do not renew the session; explicit local interaction does.
-- Persistence failures lock credentials; owned draft/vault buffers are zeroized on drop (this does not guarantee total memory erasure).
-- Configurable local retention (1 hour/1 day/7 days/30 days), purge on access and every 30 seconds while unlocked.
-- Explicit future-volunteering consent preference, without running network services.
+The latest recorded implementation checkpoint is **December 3, 2026**, with native desktop validation recorded separately on December 2.
 
-## Run on Windows
+| Check                       | Recorded result                                                                                    | Evidence                                                               |
+| --------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Rust workspace              | 138 tests passed; zero failed or ignored                                                           | [Hybrid transport validation](docs/architecture/quantum-validation.md) |
+| Interface and static checks | Five interface tests; TypeScript/Vite build, workspace Clippy and formatting passed                | [December 3 checkpoint](docs/architecture/quantum-validation.md)       |
+| Native Windows application  | 15 WebView2/Rust/SQLite checks passed on December 2; not repeated for the transport-only increment | [Native validation](docs/architecture/inbound-validation.md)           |
 
-Prerequisites: Node.js 22.12+ with npm (tested with Node 24), Rust stable MSVC, Microsoft C++ Build Tools and WebView2. This workspace includes a local Rust toolchain in ignored `.tools`; it is not part of source distribution.
+Coverage includes invalid certificates, replay and duplicate rejection, malformed frames, reordered traffic, lost acknowledgments, interrupted handshakes, permission revocation, storage tampering, retention, and connection-capacity recovery. Networking tests use real cryptography and UDP sockets. Mocks and deliberate packet-loss fixtures are confined to tests.
 
-From the repository root in PowerShell:
+The December 3 dependency scans recorded zero npm findings and zero Rust vulnerability-category entries, with **six Rust advisory warnings still open**, including a Linux release blocker. Third-party license review also remains incomplete. These results establish bounded functional evidence, not production security, anonymity, scalability, or an independent audit. [Security review](docs/security/quantum-transport-review.md).
+
+## Run locally
+
+### Windows desktop
+
+Windows is the currently validated platform. Install Node.js 22.12+ with npm (tested with Node 24), Rust stable MSVC, Microsoft C++ Build Tools, and WebView2. From the repository root in PowerShell:
 
 ```powershell
 .\scripts\Start-TriPath.ps1
 ```
 
-The launcher installs npm dependencies if missing, selects this workspace's Rust toolchain when present, finds the Windows SDK resource compiler, and runs Tauri development mode. For manual commands, first dot-source `.\scripts\Use-Toolchain.ps1` and run `npm.cmd ci`.
+The launcher installs npm dependencies if needed, configures the available Rust toolchain and Windows SDK tools, and starts Tauri development mode. The workspace's optional `.tools` directory is ignored and is not included in source distribution.
 
-The tested, unsigned development executable with bundled UI is `target/debug/tripath-desktop.exe`; it can also run directly. `npm run desktop:build` builds a release executable under `target/release` (release packaging and signing are not validated here). App data is stored in the OS application data directory for `org.tripath.local` (Windows: `%APPDATA%\org.tripath.local\vault.db`). The vault is never written to browser localStorage. One persistent identity per data directory. Do not delete the vault unless you intend to lose its identity and drafts. Forgotten passphrases cannot be recovered.
+Create an identity, choose a passphrase and retention period, import a signed contact card, and save a local conversation draft. Verify a contact's full cryptographic ID independently. Renaming preserves identity linkage; blocking, locking, and retention controls are available in the interface. Drafts are not transmitted or automatically queued for later sending. Volunteering is currently a stored preference, without a running relay or storage service.
 
-For browser capability notice only: `npm run dev` and open `http://127.0.0.1:1420`. The browser does not pretend to offer a vault or messaging. Native mobile and browser/PWA implementations are deferred.
+The account vault is stored at `%APPDATA%\org.tripath.local\vault.db`, never in browser localStorage. Forgotten passphrases cannot be recovered. Retention performs logical deletion; it cannot erase backups or storage remnants, and locked accounts apply expiration on the next unlock. The local account vault is limited to 8 MiB, 500 contacts, and 2,000 drafts; network-session storage has separate documented quotas.
 
-## Use
+`npm.cmd run dev` serves a browser capability notice only. It does not provide a browser vault or messenger. `npm.cmd run desktop:build` creates a native release executable; release packaging and signing remain unvalidated.
 
-Create an identity, choose a strong passphrase, retention and Accept/Decline for future volunteering. In Account, copy the public contact card. Import a second user's signed card in Contacts. Verify the full cryptographic ID independently; signatures alone do not prove the person's identity. Open their conversation and save local drafts. These are not sent or automatically queued for later transmission. Account lets you sign another username/renewal and delete local name history. Privacy changes retention immediately. Lock to close sensitive access.
+### Experimental peer demonstrations
 
-## Validation
-
-```powershell
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-npm.cmd run format:check
-npm.cmd run build
-npm.cmd test
-npm.cmd audit
-```
-
-See [hybrid transport validation](docs/architecture/quantum-validation.md) for the December 3 checks: 138 Rust tests and five interface tests passed, with six remaining Rust advisory warnings. Native UI checks were not repeated for this transport-only increment. The December 2 [incoming admission validation](docs/architecture/inbound-validation.md) records 135 Rust tests, five interface tests and 15 native checks. The earlier [dial-budget validation](docs/architecture/dial-budget-validation.md) and original local-app [validation results](docs/architecture/validation.md) remain historical evidence. Source unit tests sit beside Rust modules; cross-crate lifecycle tests are in `crates/core`. UI mocks are isolated to `.test.tsx` files and never used by application code.
-
-For the experimental networking slice, read [protocol decisions](docs/architecture/network-slice.md) and [network validation](docs/architecture/network-validation.md). Run a real loopback-only demonstration with ephemeral identities:
+These examples create disposable identities and exchange synthetic messages over real loopback sockets:
 
 ```powershell
 . .\scripts\Use-Toolchain.ps1
-cargo run -p tripath-transport --example loopback -- --allow-direct
+cargo run --locked -p tripath-transport --example loopback -- --allow-direct
+cargo run --locked -p tripath-network --example coordinated -- --allow-direct
 ```
 
-The newer coordinator diagnostic also creates disposable encrypted vaults and verifies delivery acknowledgments:
+The first exercises encrypted exchange across A/B/C; the second adds disposable encrypted vaults and delivery acknowledgments. Both peers run on one computer. The required flag acknowledges Direct-mode IP exposure. These are diagnostics, not real-account clients or an Internet-device demonstration. [Coordinator validation](docs/architecture/coordinator-validation.md).
+
+### Reproduce the checks
 
 ```powershell
-cargo run -p tripath-network --example coordinated -- --allow-direct
+. .\scripts\Use-Toolchain.ps1
+npm.cmd ci
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+npm.cmd run format:check
+npm.cmd run build
+npm.cmd test
 ```
 
-Both are synthetic loopback diagnostics, not user clients. See [coordinator validation](docs/architecture/coordinator-validation.md) for actual results and limitations.
+The full Windows runner, `.\scripts\Test-TriPath.ps1`, also builds the native application, runs native smoke tests, and checks dependencies. Install `cargo-audit` first with `cargo install cargo-audit --locked`. Native tests use a separate synthetic account under ignored `.local/` and enable WebView debugging only in the spawned test process; do not run that debugging setup against a real account.
 
-The explicit flag acknowledges Direct-mode IP exposure. The example sends synthetic text over each logical A/B/C track and verifies encrypted replies. Both peers run in one process on real UDP sockets; this is not a two-device Internet demonstration. Nothing is archived. The toolchain helper enables upstream crate-provided AWS-LC NASM objects on Windows when NASM is absent; this setting affects only the current process and does not establish FIPS validation. Normal desktop workflows do not start these networking libraries.
+## Roadmap and release boundaries
 
-The full Windows check runner is `.\scripts\Test-TriPath.ps1` (requires `cargo install cargo-audit --locked`). `npm run test:native` tests the bundled debug executable using real WebView2, Rust commands and SQLite, with a fresh directory under ignored `.local/`. It enables loopback WebView debugging only in the spawned test process. Never use test debugging with a real account. Test accounts and screenshots are synthetic; no normal application account is created by this test. The debug-only data-directory override is absent from release builds.
+Remaining integration work includes connecting desktop conversations to the native networking core and demonstrating communication between devices on different Internet connections. The broader roadmap includes:
 
-## Architecture and limitations
+- Distributed discovery, NAT traversal, privacy relays, and adaptive mesh routing.
+- Volunteer store-and-forward mailboxes with authenticated replication and expiration.
+- Global and Discovery chat, user groups, device pairing, and resumable file transfers up to the 200 GB native target.
+- API/CLI parity, headless agents, and mobile/browser implementations with explicit platform limits.
+- Reviewed post-quantum message and identity migration, signed updates, and independent security assessment.
 
-The newer unified specification requires separate Normal and Developer distributions. See [edition requirements](docs/architecture/editions.md). These distributions and authorized ordinary-group collection are not implemented in the current local milestone. Collection is forbidden until its cryptographic authorization, consent and reviewed jurisdiction-policy gates exist. Source and distribution are to remain proprietary; external publication requires explicit approval.
+These are planned capabilities. The current project does not claim full anonymity, complete quantum resistance, production readiness, or support across all target platforms.
 
-Read [Phase 0](docs/architecture/phase-0.md), [protocol boundaries](docs/protocols/boundaries.md), [threat model](docs/security/threat-model.md), [modules](docs/architecture/modules.md), and [test strategy](docs/architecture/test-strategy.md).
+Separate Normal and Developer editions are specified but not implemented. **No developer collection exists today.** Future collection requires group-specific authorization, required consent, and current legally reviewed policy; it must exclude DMs, private groups, Global/Discovery content, files, and relay transit. Unknown or unreviewed policy means access disabled. [Edition boundaries](docs/architecture/editions.md).
 
-No distributed discovery service, desktop peer conversations, online presence, network friend requests, global username registry/search, multi-device pairing, disposable accounts, offline replicas, user groups, files, privacy relays, cover traffic, deception, monitoring, emergency wipe or signed updater exists. Manual signed address exchange is limited to the experimental native libraries. Only Windows is validated here. Experimental channels are logical labels on one QUIC connection, not independent routes. Entire local account vault is limited to 8 MiB, 500 contacts and 2,000 drafts; durable session vaults have separately documented local quotas. File transfer will need separate disk-backed storage. Encryption does not prevent access from a compromised unlocked endpoint. Logical retention does not erase backups, SSD remnants or snapshots; while locked, expiration is enforced on next unlock. This application has not undergone independent security review.
+For a deeper review, start with the [repository audit](docs/architecture/repository-audit.md), [threat model](docs/security/threat-model.md), [current progress](docs/architecture/unified-progress.md), and [actual operating model](docs/legal/operating-model.md). Professional legal review and independent security review remain release gates.
+
+## License and access
+
+Private, proprietary source. Access to this repository does not grant redistribution rights; see [LICENSE](LICENSE). Third-party components retain their own licenses and attribution requirements. Legal documents are drafts awaiting qualified counsel, and no public release is authorized by this repository.
